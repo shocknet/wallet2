@@ -1,12 +1,10 @@
-import { selectNprofileViews } from "@/State/scoped/backups/sources/selectors"
+import { selectAllLiveSourcesDown } from "@/State/scoped/backups/sources/selectors"
 import { useAppSelector } from "@/State/store/hooks"
 import { IonBadge, IonContent, IonIcon, IonPopover } from "@ionic/react";
 import { alertOutline } from "ionicons/icons";
 
 const SourcesStatusIndicator = () => {
-	const nprofiles = useAppSelector(selectNprofileViews);
-
-	const allDown = nprofiles.length > 0 && nprofiles.every(s => s.beaconStale === "stale");
+	const allDown = useAppSelector(selectAllLiveSourcesDown);
 
 	if (!allDown) return null;
 

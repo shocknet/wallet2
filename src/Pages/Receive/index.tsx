@@ -1,591 +1,213 @@
-import React, { memo, useCallback, useEffect, useRef, useState } from 'react';
-import { isAxiosError } from 'axios';
+import {
+	useEffect,
+	useReducer,
+	useRef,
+} from "react";
 import {
 	IonButton,
-	IonCol,
 	IonContent,
-	IonGrid,
 	IonHeader,
+	IonIcon,
 	IonLabel,
 	IonPage,
-	IonRow,
 	IonSegment,
 	IonSegmentButton,
-	IonSpinner,
-	IonText,
-	IonTitle,
-	IonToggle,
 	IonToolbar,
-	useIonModal,
-} from '@ionic/react';
-import { createLnurlInvoice, createNostrInvoice, createNostrPayLink, getNostrBtcAddress } from '../../Api/helpers';
-import { parseBitcoinInput } from '../../constants';
-import { toast } from "react-toastify";
-import Toast from "../../Components/Toast";
-import { Swiper, SwiperClass, SwiperSlide, useSwiperSlide } from 'swiper/react';
-import "swiper/css";
-import "swiper/css/navigation";
-import QrCode from '../../Components/QrCode';
-import { OverlayEventDetail } from '@ionic/react/dist/types/components/react-component-lib/interfaces';
-import NewInvoiceModal from '../../Components/Modals/NewInvoiceModal';
-import { getCache, setCache } from '@/lib/cache';
-import { Satoshi } from '@/lib/types/units';
-import { formatSatoshi } from '@/lib/units';
-import { truncateTextMiddle } from '@/lib/format';
-import BackToolbar from '@/Layout2/BackToolbar';
-import { useAlert } from '@/lib/contexts/useAlert';
-import styles from "./styles/index.module.scss";
-import { useAppSelector } from '@/State/store/hooks';
-import { selectFavoriteSourceView } from '@/State/scoped/backups/sources/selectors';
-import { SourceType } from '@/State/scoped/common';
-import { BeaconStatusLine } from '@/Components/BeaconStatusLine';
-import { FiatDisplay } from '@/Components/FiatDisplay';
+} from "@ionic/react";
+import {
+	atCircleOutline,
+	flashOutline,
+	logoBitcoin,
+} from "ionicons/icons";
+import { SourceSelectionView } from "@/Components/Source/SourceSelectionView";
+import { SourceReachabilityHint } from "@/Components/Source/SourceReachabilityHint";
+import StackPageToolbar from "@/Layout2/StackPageToolbar";
+import { useSourceSelection } from "@/Hooks/useSourceSelection";
+import { useLiveSourceView } from "@/Hooks/useSourceView";
+import { ChainPane } from "./ChainPane";
+import { InvoicePane, type InvoicePaneHandle } from "./InvoicePane";
+import { LnAddressPane } from "./LnAddressPane";
+import { NofferPane } from "./NofferPane";
+import "./receiveMethodTabs.css";
+import {
+	fetchRemotePayloads,
+	RECEIVE_TAB_ORDER,
+	type ReceiveMethodId,
+} from "./helpers";
+import {
+	createInitialReceiveMethodsState,
+	receiveMethodsReducer,
+	type ReceiveHave,
+} from "./receiveMethodsReducer";
 
+type ReceiveSegment =
+	| { method: "invoice"; label: string }
+	| { method: "ln-address"; value: string; label: string }
+	| { method: "chain"; value: string; label: string }
+	| { method: "noffer"; value: string; label: string };
 
-
-const CHAIN_CACHE_KEY = "p_c_info";
-const LNURL_CACHE_KEY = "p_lnurl_info";
-const getCacheKey = (id: string, cacheKey: string) => `${cacheKey}_${id}`;
-
-
-type Slide = {
-	id: string;
-	name: string;
-	component: React.ReactNode;
+function receiveSegment(
+	method: ReceiveMethodId,
+	have: ReceiveHave,
+): ReceiveSegment | null {
+	switch (method) {
+		case "ln-address":
+			return have.lnAddress ? { method, value: have.lnAddress, label: "LN address" } : null;
+		case "noffer":
+			return have.noffer ? { method, value: have.noffer, label: "Noffer" } : null;
+		case "chain":
+			return have.chain ? { method, value: have.chain, label: "Chain" } : null;
+		case "invoice":
+			return { method, label: "Invoice" };
+	}
 }
 
+function methodIcon(id: ReceiveMethodId): string {
+	switch (id) {
+		case "ln-address":
+			return atCircleOutline;
+		case "chain":
+			return logoBitcoin;
+		case "noffer":
+			return "nostr";
+		case "invoice":
+			return flashOutline;
+	}
+}
 
-const Receive = () => {
-	const swiperRef = useRef<SwiperClass>();
-
-	const favoriteSource = useAppSelector(selectFavoriteSourceView);
-
-
-
-	const handleInvalidate = useCallback((id: string) => {
-		setValidSlides(prev => {
-			const newSlides = prev.filter(slide => slide.id !== id);
-			swiperRef.current?.slideTo(Math.min(swiperRef.current.activeIndex, newSlides.length - 1));
-			setSelectedSegment(newSlides[0].id);
-			return newSlides;
-		});
-	}, []);
-
-
-	const handleInvalidateChain = useCallback(() => {
-		handleInvalidate("bitcoin");
-	}, [handleInvalidate]);
-
-	const [validSlides, setValidSlides] = useState<Slide[]>([
-		{
-			id: 'address',
-			name: 'Address',
-			component: <LnurlTab />,
-		},
-		{
-			id: 'invoice',
-			name: 'Invoice',
-			component: <InvoiceTab />,
-		},
-		{
-			id: 'bitcoin',
-			name: 'Chain',
-			component: <OnChainTab onInvalidate={handleInvalidateChain} />,
-		},
-	]);
-
-
-
-	const [selectedSegment, setSelectedSegment] = useState(validSlides[0].id);
-
-
+export default function Receive() {
+	const { sourceId, setOverrideSourceId } = useSourceSelection();
 
 	return (
 		<IonPage className="ion-page-width">
 			<IonHeader className="ion-no-border">
-				<BackToolbar title="Receive" />
-				{
-					favoriteSource?.type === SourceType.NPROFILE_SOURCE
-					&&
-					<IonToolbar>
-						<IonTitle className="android-centered-title">
-							<BeaconStatusLine state={favoriteSource.beaconStale} />
-						</IonTitle>
-					</IonToolbar>
-				}
+				<StackPageToolbar title="Receive" />
 				<IonToolbar>
+					<div className="mx-auto flex w-full max-w-md flex-col gap-2 px-5 md:px-0">
+						<SourceSelectionView
+							sourceId={sourceId}
+							onSourceId={setOverrideSourceId}
+							title="Receive into"
+							showTapToSwitch={false}
+						/>
+						<SourceReachabilityHint sourceId={sourceId} />
+					</div>
+				</IonToolbar>
+			</IonHeader>
+			<ReceiveSource key={sourceId} sourceId={sourceId} />
+		</IonPage>
+	);
+}
+
+function ReceiveSource({ sourceId }: { sourceId: string }) {
+	const source = useLiveSourceView(sourceId);
+	const invoicePaneRef = useRef<InvoicePaneHandle>(null);
+	const [state, dispatch] = useReducer(
+		receiveMethodsReducer,
+		source,
+		createInitialReceiveMethodsState,
+	);
+	const { have, selection } = state;
+
+	useEffect(() => {
+		fetchRemotePayloads(source, (patch) => {
+			dispatch({ type: "patch", patch });
+		});
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [source.sourceId]);
+
+	const metaNoffer = source.noffer?.trim();
+	const vanityName = source.vanityName?.trim();
+
+	useEffect(() => {
+		if (!metaNoffer && !vanityName) return;
+		dispatch({ type: "patch", patch: { noffer: metaNoffer, lnAddress: vanityName } });
+	}, [metaNoffer, vanityName]);
+
+	const segmentOptions = RECEIVE_TAB_ORDER
+		.map((method) => receiveSegment(method, have))
+		.filter((segment): segment is ReceiveSegment => segment !== null);
+
+	const selectMethod = (next: ReceiveMethodId) => {
+		dispatch({ type: "selectMethod", method: next });
+	};
+
+	// Focus on tap. Dragging the segment also fires ionChange, and focusing mid-gesture pops the keyboard.
+	const openInvoice = () => {
+		const wasOnInvoice = selection === "invoice";
+		selectMethod("invoice");
+		if (wasOnInvoice) return;
+		requestAnimationFrame(() => {
+			invoicePaneRef.current?.focusAmount();
+		});
+	};
+
+	const methodsKey = segmentOptions.map((m) => m.method).join(",");
+	const selected = segmentOptions.find((m) => m.method === selection);
+
+	return (
+		<IonContent className="ion-padding">
+			<div className="flex h-full min-h-0 flex-col gap-4">
+				<div className="mx-auto w-full max-w-lg overflow-hidden rounded-xl wallet-box-shadow">
 					<IonSegment
-						value={selectedSegment}
-						onIonChange={e => {
-							const segment = e.detail.value! as string;
-							setSelectedSegment(segment)
-							const index = validSlides.findIndex(slide => slide.id === segment);
-							swiperRef.current?.slideTo(index);
+						key={methodsKey}
+						mode="ios"
+						value={selection}
+						className="receive-method-tabs"
+						onIonChange={(ev) => {
+							const value = ev.detail.value;
+							if (
+								typeof value !== "string" ||
+								!segmentOptions.some((m) => m.method === value)
+							) {
+								return;
+							}
+							selectMethod(value as ReceiveMethodId);
 						}}
 					>
-						{validSlides.map(slide => (
-							<IonSegmentButton key={slide.id} value={slide.id}>
-								<IonLabel>{slide.name}</IonLabel>
+						{segmentOptions.map((m) => (
+							<IonSegmentButton
+								key={m.method}
+								mode="ios"
+								value={m.method}
+								layout="icon-top"
+								onClick={m.method === "invoice" ? openInvoice : undefined}
+							>
+								<IonIcon icon={methodIcon(m.method)} aria-hidden />
+								<IonLabel>{m.label}</IonLabel>
 							</IonSegmentButton>
 						))}
 					</IonSegment>
-				</IonToolbar>
-			</IonHeader>
-			<IonContent className="ion-padding" >
-				<IonGrid className="ion-justify-content-center ion-align-items-center" style={{ height: '100%' }}>
-					<IonRow className="ion-justify-content-center ion-align-items-center" style={{ height: '100%' }}>
-						<IonCol size="12" style={{ height: '100%' }}>
-							<Swiper
+				</div>
+				<div className="min-h-0 flex-1">
+					{selected?.method === "ln-address" ? (
+						<LnAddressPane value={selected.value} />
+					) : selected?.method === "chain" ? (
+						<ChainPane value={selected.value} />
+					) : selected?.method === "noffer" ? (
+						<NofferPane value={selected.value} />
+					) : selected?.method === "invoice" ? (
+						<InvoicePane ref={invoicePaneRef} source={source} />
+					) : null}
+				</div>
+				{
+					selection !== "invoice" && (
+						<div className="mx-auto w-full max-w-md">
 
-								onSwiper={swiper => {
-									swiperRef.current = swiper;
-									setSelectedSegment(validSlides[swiper.activeIndex].id);
-								}}
-								spaceBetween={50}
-								slidesPerView={1}
-								allowTouchMove={false}
-								style={{ width: "100%", height: "100%" }}
-							>
-								{
-									validSlides.map(slide => (
-										<SwiperSlide key={slide.id} style={{
-											height: '80%',
-											display: 'flex',
-											justifyContent: 'center',
-											alignItems: 'center'
-										}}>
-											{slide.component}
-										</SwiperSlide>
-									))
-								}
-							</Swiper>
-						</IonCol>
-					</IonRow>
-				</IonGrid>
-			</IonContent>
-		</IonPage>
-	);
-};
-
-
-
-
-interface TabProps {
-	onInvalidate: () => void;
-}
-const LnurlTab = memo(() => {
-
-	const favoriteSource = useAppSelector(selectFavoriteSourceView)!;
-
-	const [lnurl, setLnurl] = useState("");
-	const [lightningAddress, setLightningAddress] = useState("");
-	const [showLnurl, setShowLnurl] = useState(false);
-	const [loading, setLoading] = useState(true);
-
-
-
-
-	const configure = useCallback(async () => {
-		if (favoriteSource.type === SourceType.LIGHTNING_ADDRESS_SOURCE) {
-			setLightningAddress(favoriteSource.sourceId);
-			setLoading(false);
-			return;
-		} else {
-			const lnAddress = favoriteSource.vanityName || "";
-			setLightningAddress(lnAddress);
-
-			// get lnurl
-			let receivedLnurl = "";
-			const cacheKey = getCacheKey(favoriteSource.sourceId, LNURL_CACHE_KEY);
-			const cached = getCache(cacheKey);
-			if (cached) {
-				receivedLnurl = cached;
-			} else {
-				try {
-					const lnurlRes = await createNostrPayLink({
-						pubkey: favoriteSource.lpk,
-						relays: favoriteSource.relays
-					},
-						favoriteSource.keys
-					);
-					setCache(cacheKey, lnurlRes);
-					receivedLnurl = lnurlRes;
-				} catch {
-					// no lnurl
-				}
-			}
-
-			setLnurl(receivedLnurl);
-
-			if (receivedLnurl && !lnAddress) {
-				setShowLnurl(true);
-			}
-
-			if (receivedLnurl || lnAddress) {
-				setLoading(false);
-			}
-		}
-	}, [favoriteSource]);
-
-
-	useEffect(() => {
-		configure();
-	}, [configure]);
-
-
-	const hasBoth = lightningAddress && lnurl;
-
-	if (loading) {
-		return (
-			<IonGrid className="ion-text-center ion-padding">
-				<IonRow className="ion-justify-content-center">
-					<IonCol size="auto">
-						<IonSpinner name="crescent" />
-					</IonCol>
-				</IonRow>
-			</IonGrid>
-		);
-	}
-
-	return (
-		<IonGrid>
-
-			{hasBoth && (
-				<IonRow className="ion-justify-content-center">
-					<IonCol size="auto">
-						<div style={{ display: "flex" }} className="ion-justify-content-center">
-
-							<IonToggle
-								checked={showLnurl}
-								onIonChange={(e) => {
-									const value = e.detail.checked;
-									setShowLnurl(value);
-								}}
-							>
-								Show LNURL
-							</IonToggle>
-						</div>
-					</IonCol>
-				</IonRow>
-			)}
-			{
-				showLnurl ? (
-					<>
-						<IonRow className="ion-justify-content-center ion-margin-top">
-							<IonCol size="12" className="ion-text-center">
-								<div className={styles["qr-code-wrapper"]}>
-									<div className={styles["inner-qr-code"]}>
-										<QrCode value={lnurl} prefix="lightning" />
-									</div>
-								</div>
-							</IonCol>
-						</IonRow>
-						<IonRow className="ion-justify-content-center ion-margin-top">
-							<IonCol size="auto">
-								<IonText>
-									LNURL
-								</IonText>
-							</IonCol>
-						</IonRow>
-					</>
-				) : (
-					<>
-						<IonRow className="ion-justify-content-center ion-margin-top">
-							<IonCol size="12" className="ion-text-center">
-								<div className={styles["qr-code-wrapper"]}>
-									<div className={styles["inner-qr-code"]}>
-										<QrCode value={lightningAddress} prefix="lightning" />
-									</div>
-								</div>
-							</IonCol>
-						</IonRow>
-						<IonRow className="ion-justify-content-center ion-margin-top">
-							<IonCol size="auto">
-								<IonText>
-									{lightningAddress}
-								</IonText>
-							</IonCol>
-						</IonRow>
-					</>
-				)
-			}
-
-		</IonGrid>
-	)
-})
-
-LnurlTab.displayName = "LnurlTab";
-
-const InvoiceTab = memo(() => {
-	const satsInputRef = useRef<HTMLIonInputElement>(null);
-	const { isActive } = useSwiperSlide();
-	const favoriteSource = useAppSelector(selectFavoriteSourceView, (next, prev) => next?.sourceId === prev?.sourceId)!;
-
-
-
-	const [loading, setIsloading] = useState(false);
-	const [qrCodeValue, setQrCodeValue] = useState("");
-	const [amount, setAmount] = useState("");
-	const [amountNum, setAmountNum] = useState<Satoshi>(0 as Satoshi);
-
-
-
-	const [present, dismiss] = useIonModal(
-		<NewInvoiceModal
-			dismiss={(data: { amount: Satoshi, invoiceMemo: string, blind: boolean } | null, role?: string) => dismiss(data, role)}
-			ref={satsInputRef}
-		/>
-	);
-
-
-
-
-	const modalOpenedRef = useRef(false);
-
-
-
-
-
-	const configInvoice = useCallback(async (amountToRecive: Satoshi, memo: string, blind: boolean) => {
-		setIsloading(true);
-		let invoice = "";
-		setAmount(formatSatoshi(amountToRecive));
-		const parsedAmount = amountToRecive;
-		setAmountNum(amountToRecive);
-		try {
-			if (favoriteSource.type === SourceType.NPROFILE_SOURCE) {
-				invoice = await createNostrInvoice({
-					pubkey: favoriteSource.lpk,
-					relays: favoriteSource.relays
-				},
-					favoriteSource.keys,
-					parsedAmount,
-					memo,
-					blind
-				);
-
-			} else {
-				const parsedPaySource = await parseBitcoinInput(favoriteSource.sourceId);
-				invoice = await createLnurlInvoice(+amountToRecive, parsedPaySource);
-			}
-			setQrCodeValue(invoice);
-		} catch (err: any) {
-			console.log({ err })
-			if (isAxiosError(err) && err.response) {
-
-				toast.error(<Toast title="Source Error" message={err.response.data.reason} />)
-			} else if (err instanceof Error) {
-				toast.error(<Toast title="Source Error" message={err.message} />)
-			} else {
-				console.log("Unknown error occured", err);
-			}
-		}
-		setIsloading(false);
-	}, [favoriteSource]);
-
-
-
-	const openModal = useCallback(() => {
-		present({
-			onWillDismiss: (event: CustomEvent<OverlayEventDetail>) => {
-
-				if (event.detail.role === "confirm") {
-					const data = event.detail.data as { amount: Satoshi, invoiceMemo: string, blind: boolean };
-					if (data) {
-						configInvoice(data.amount, data.invoiceMemo, data.blind);
-					}
-				}
-				modalOpenedRef.current = false;
-			},
-
-			onDidPresent: () => {
-				satsInputRef.current?.setFocus();
-			},
-			cssClass: "wallet-modal"
-		});
-	}, [present, configInvoice]);
-
-
-	useEffect(() => {
-		if (isActive && !qrCodeValue && !modalOpenedRef.current) {
-			modalOpenedRef.current = true;
-			openModal();
-		}
-		return () => {
-			modalOpenedRef.current = false;
-		};
-	}, [isActive, qrCodeValue, openModal]);
-
-
-	return (
-		<IonGrid>
-			{
-				loading ? (
-					<IonRow className="ion-justify-content-center">
-						<IonCol size="auto">
-							<IonSpinner name="crescent" />
-						</IonCol>
-					</IonRow>
-
-				) : (
-					qrCodeValue ? (
-						<>
-							<IonRow className="ion-justify-content-center ion-margin-top">
-								<IonCol size="12" className="ion-text-center">
-									<div className={styles["qr-code-wrapper"]}>
-										<div className={styles["inner-qr-code"]}>
-
-											<QrCode value={qrCodeValue} prefix="lightning" />
-										</div>
-									</div>
-
-								</IonCol>
-							</IonRow>
-							<IonRow className="ion-justify-content-center ion-margin-top">
-								<IonCol size="auto" style={{ padding: "0px" }}>
-									<IonText color="primary">{`${amount} sats`}</IonText>
-								</IonCol>
-							</IonRow>
-							<IonRow className="ion-justify-content-center">
-								<IonCol size="auto" style={{ padding: "0px" }}>
-									<FiatDisplay sats={amountNum} />
-								</IonCol>
-							</IonRow>
-						</>
-					) : null
-				)
-			}
-			<IonRow className="ion-justify-content-center ion-margin-top">
-				<IonCol size="12">
-					<div className={styles["qr-code-wrapper"]}>
-						<div className={styles["inner-qr-code"]}>
 							<IonButton
-								color="primary"
-								strong
-								onClick={openModal}
 								expand="block"
-								style={{
-									fontSize: "1.1rem",
-									"--padding-top": "15px",
-									"--padding-bottom": "15px",
-								}}
+								color="primary"
+								size="large"
+								className="[--border-radius:12px]"
+								onClick={openInvoice}
 							>
-								+ Create Invoice
+								Create invoice
 							</IonButton>
-
 						</div>
-					</div>
+					)
+				}
+			</div>
+		</IonContent>
 
-				</IonCol>
-			</IonRow>
-
-
-		</IonGrid>
-	)
-})
-
-InvoiceTab.displayName = "InvoiceTab";
-
-
-
-const OnChainTab = memo(({ onInvalidate }: TabProps) => {
-	const favoriteSource = useAppSelector(selectFavoriteSourceView, (next, prev) => next?.sourceId === prev?.sourceId)!;
-	const { showAlert } = useAlert();
-
-	const [qrCodeValue, setQrCodeValue] = useState("");
-	const [bitcoinAddText, setBitcoinAddText] = useState("");
-	const [loading, setIsloading] = useState(true);
-
-	const invalidated = useRef(false);
-
-
-	const configure = useCallback(async () => {
-		if (invalidated.current) return;
-		if (qrCodeValue !== "") return;
-		if (favoriteSource.type !== SourceType.NPROFILE_SOURCE) {
-			if (invalidated.current) return;
-			invalidated.current = true;
-			onInvalidate();
-			showAlert({
-				header: "Chain not avaiable",
-				message: "This source cannot receive on-chain payments",
-			})
-			return;
-		}
-
-		try {
-			const cacheKey = getCacheKey(favoriteSource.sourceId, CHAIN_CACHE_KEY);
-			const cached = getCache(cacheKey);
-			if (cached) {
-				setQrCodeValue(cached);
-				setBitcoinAddText(truncateTextMiddle(cached, 10, 10));
-				setIsloading(false);
-				return;
-			}
-
-			const address = await getNostrBtcAddress({
-				pubkey: favoriteSource.lpk,
-				relays: favoriteSource.relays
-			},
-				favoriteSource.keys
-			);
-			setQrCodeValue(address);
-			setBitcoinAddText(truncateTextMiddle(address, 10, 10));
-			setCache(cacheKey, address);
-		} catch (err) {
-			if (invalidated.current) return;
-			invalidated.current = true;
-			onInvalidate();
-			console.log("error", err);
-		}
-		setIsloading(false);
-	}, [qrCodeValue, favoriteSource, onInvalidate, showAlert])
-
-	useEffect(() => {
-		configure();
-	}, [configure]);
-
-
-	return (
-		<IonGrid>
-			{
-				loading ? (
-					<IonRow className="ion-justify-content-center">
-						<IonCol size="auto">
-							<IonSpinner name="crescent" />
-						</IonCol>
-					</IonRow>
-				) : (
-					qrCodeValue ? (
-						<>
-							<IonRow className="ion-justify-content-center ion-margin-top">
-								<IonCol size="12" className="ion-text-center">
-									<div className={styles["qr-code-wrapper"]}>
-										<div className={styles["inner-qr-code"]}>
-											<QrCode value={qrCodeValue} prefix="bitcoin" />
-										</div>
-									</div>
-								</IonCol>
-							</IonRow>
-							<IonRow className="ion-justify-content-center ion-margin-top">
-								<IonCol size="auto" style={{ padding: "0px" }}>
-									<IonText>{bitcoinAddText}</IonText>
-								</IonCol>
-							</IonRow>
-						</>
-					) : null
-				)
-			}
-		</IonGrid>
-	)
-})
-
-OnChainTab.displayName = "OnChainTab";
-
-export default Receive;
-
-
-
-
-
-
+	);
+}

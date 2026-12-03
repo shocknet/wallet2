@@ -1,7 +1,5 @@
-import { LnAddrView, NprofileView, SourceView } from "@/State/scoped/backups/sources/selectors";
-import { SourceType } from "@/State/scoped/common";
+import { SourceView } from "@/State/scoped/backups/sources/selectors";
 import {
-	IonModal,
 	IonHeader,
 	IonToolbar,
 	IonTitle,
@@ -28,50 +26,60 @@ import { useAppDispatch, useAppSelector } from "@/State/store/hooks";
 import { sourcesActions } from "@/State/scoped/backups/sources/slice";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DEFAULT_BRIDGE_URL, getDeviceId } from "@/constants";
-import { PubSourceStatus } from "../helpers";
+import { Avatar } from "@/Components/Avatar";
+import { SourceReachabilityHint } from "@/Components/Source/SourceReachabilityHint";
 import { identityActions, selectFavoriteSourceId } from "@/State/scoped/backups/identity/slice";
 import CardishList from "@/Components/CardishList";
 import { RelayManager } from "@/Components/RelayManager";
 import useDebounce from "@/Hooks/useDebounce";
-import { useConfirmDialog } from "@/lib/hooks/useConfirmDialog";
+import { useNestedPromptDangerModal } from "@/Components/prompt";
 import { normalizeHttpUrl } from "@/lib/url";
+import { useOverlayCoordinator, type Dismiss, type OverlayResult } from "@/overlay";
+import { removeSource } from "@/State/scoped/backups/sources/thunks";
 
-interface EditSourceModalProps {
-	open: boolean;
-	source: SourceView | null;
-	onClose: () => void;
-	onDelete: (id: string) => void;
-}
-export function EditSourceModal({ open, onClose, source, onDelete }: EditSourceModalProps) {
+export type EditSourceOptions = {
+	source: SourceView;
+};
 
+export type EditSourceResult =
+	| OverlayResult<"change">
+	| OverlayResult<"delete">
+	| OverlayResult<"cancel">;
 
+type EditSourceModalProps = EditSourceOptions & {
+	dismiss: Dismiss<EditSourceResult>;
+};
+
+function SourceIdentity({ source }: { source: SourceView }) {
+	const name = source.beaconName?.trim() || "Unnamed node";
 
 	return (
-		<IonModal className="wallet-modal" isOpen={open} onDidDismiss={onClose}>
-			{source ? (
-				<Inner source={source} onClose={onClose} onDelete={onDelete} />
-			) : null}
-		</IonModal>
+		<div className="flex flex-col gap-2">
+			<div className="rounded-xl bg-[var(--app-surface-muted)] px-3 py-2">
+				<div className="flex items-center gap-2.5">
+					<Avatar
+						id={source.sourceId}
+						avatarUrl={source.beaconAvatarUrl}
+						size="sm"
+						beacon={source.beaconStale}
+					/>
+					<p className="m-0 min-w-0 flex-1 truncate text-sm font-semibold text-primary">
+						{name}
+					</p>
+				</div>
+				<p className="code-string m-0 mt-2 break-all text-[0.65rem] leading-4 text-muted">
+					{source.lpk}
+				</p>
+			</div>
+			<SourceReachabilityHint sourceId={source.sourceId} />
+		</div>
 	);
 }
 
-const Inner = ({
-	source,
-	onClose,
-	onDelete
-}: {
-	source: SourceView;
-	onClose: () => void;
-	onDelete: (id: string) => void;
-}) => {
+function EditSourceModal({ source, dismiss }: EditSourceModalProps) {
 	const dispatch = useAppDispatch();
 
-	const showConfirm = useConfirmDialog({
-		header: "Delete source",
-		message: "Are you sure you wish to delete this source from your profile?",
-		confirmText: "Delete",
-		danger: true
-	});
+	const promptDanger = useNestedPromptDangerModal();
 
 	const favoriteSourceId = useAppSelector(selectFavoriteSourceId);
 
@@ -79,7 +87,7 @@ const Inner = ({
 
 	const [label, setLabel] = useState<string>(source.label || "");
 	const [bridgeUrl, setBridgeUrl] =
-		useState<string>(source.type === SourceType.NPROFILE_SOURCE ? source.bridgeUrl || "" : "");
+		useState<string>(source.bridgeUrl || "");
 	const [finalBridgeUrl, setFinalBridgeUrl] = useState<string | null>(null);
 	const [isEditingRelays, setIsEditingRelays] = useState(false);
 	const [bridgeInputTouched, setBridgeInputTouched] = useState(false);
@@ -115,29 +123,20 @@ const Inner = ({
 		}
 	}, [debouncedBridgeUrl, bridgeInputTouched])
 
-	const [relays, setRelays] = useState<string[]>(
-		source.type === SourceType.NPROFILE_SOURCE ? source.relays : []
-	);
+	const [relays, setRelays] = useState<string[]>(source.relays);
 	const [isNDebitDiscoverable, setIsNDebitDiscoverable] = useState(
-		source.type === SourceType.NPROFILE_SOURCE ? source.isNDebitDiscoverable : false
+		source.isNDebitDiscoverable
 	);
 
 
 	const draft: SourceView = useMemo(() => {
-		if (original.type === SourceType.NPROFILE_SOURCE) {
-			return {
-				...original,
-				label,
-				bridgeUrl: finalBridgeUrl,
-				relays: relays,
-				isNDebitDiscoverable
-			} as NprofileView;
-		} else {
-			return {
-				...original,
-				label,
-			} as LnAddrView;
-		}
+		return {
+			...original,
+			label,
+			bridgeUrl: finalBridgeUrl,
+			relays: relays,
+			isNDebitDiscoverable
+		};
 	}, [original, label, finalBridgeUrl, relays, isNDebitDiscoverable]);
 
 
@@ -162,31 +161,27 @@ const Inner = ({
 					dispatch(sourcesActions.updateSourceLabel({ sourceId: original.sourceId, label: op.value, by }));
 					break;
 				case "bridgeUrl":
-					if (original.type === SourceType.NPROFILE_SOURCE) {
-						dispatch(sourcesActions.updateBridgeUrl({ sourceId: original.sourceId, bridgeUrl: op.value, by }));
-					}
+					dispatch(sourcesActions.updateBridgeUrl({ sourceId: original.sourceId, bridgeUrl: op.value, by }));
 					break;
 				case "relaySet":
-					if (original.type === SourceType.NPROFILE_SOURCE) {
-						dispatch(sourcesActions.setRelayPresence({
-							sourceId: original.sourceId,
-							relayUrl: op.relayUrl,
-							present: op.present,
-							by,
-						}));
-					}
+					dispatch(sourcesActions.setRelayPresence({
+						sourceId: original.sourceId,
+						relayUrl: op.relayUrl,
+						present: op.present,
+						by,
+					}));
 					break;
 				case "isNDebitDiscoverable":
-					if (original.type === SourceType.NPROFILE_SOURCE) {
-						dispatch(sourcesActions.updateisNDebitDiscoverable({
-							sourceId: original.sourceId,
-							isNdebitDiscoverable: op.discoverable,
-							by,
-						}));
-					}
+					dispatch(sourcesActions.updateisNDebitDiscoverable({
+						sourceId: original.sourceId,
+						isNdebitDiscoverable: op.discoverable,
+						by,
+					}));
 			}
 		}
-	}, [original, dispatch, draft])
+
+		dismiss({ role: "change" });
+	}, [original, dispatch, draft, dismiss])
 
 	const isFavorite = source.sourceId === favoriteSourceId;
 
@@ -197,14 +192,16 @@ const Inner = ({
 	}, [source.sourceId, favoriteSourceId, dispatch]);
 
 	const handleDelete = useCallback(() => {
-		showConfirm().then(({ role }) => {
-			if (role === "confirm") {
-				onClose()
-				onDelete(source.sourceId);
-			}
-		})
-
-	}, [onDelete, onClose, source.sourceId, showConfirm]);
+		void promptDanger({
+			title: "Delete source?",
+			description: "Are you sure you wish to delete this source from your profile?",
+			confirmButtonLabel: "Delete",
+		}).then((confirmed) => {
+			if (confirmed.role !== "confirm") return;
+			dispatch(removeSource(source.sourceId));
+			dismiss({ role: "delete" });
+		});
+	}, [promptDanger, dispatch, dismiss, source.sourceId]);
 
 	const canSave = locallyDirty && !bridgeInputError;
 
@@ -213,7 +210,7 @@ const Inner = ({
 			<IonHeader>
 				<IonToolbar>
 					<IonTitle>
-						<span className={classNames("text-medium", styles["modal-header"])}>
+						<span className={classNames("text-secondary", styles["modal-header"])}>
 							<IonIcon style={{ marginRight: "0.4rem" }} icon={pencilOutline} />
 							Edit Source
 						</span>
@@ -222,25 +219,15 @@ const Inner = ({
 						<IonButton color="secondary" fill="clear" shape="round" onClick={makeFavorite}>
 							<IonIcon slot="icon-only" icon={isFavorite ? star : starOutline} />
 						</IonButton>
-						<IonButton onClick={onClose}><IonIcon icon={closeOutline} /></IonButton>
+						<IonButton onClick={() => dismiss({ role: "cancel" })}><IonIcon icon={closeOutline} /></IonButton>
 					</IonButtons>
 
 				</IonToolbar>
 			</IonHeader>
 			<IonContent className="ion-padding">
-				{
-					original.type === SourceType.NPROFILE_SOURCE
-					&&
-					<PubSourceStatus
-						pubkey={original.lpk}
-						relays={original.relays}
-						passedBeacon={
-							original.beaconLastSeenAtMs !== 0
-								? { beaconLastSeenAtMs: original.beaconLastSeenAtMs, name: original.beaconName ?? "" }
-								: undefined
-						}
-					/>
-				}
+
+				<SourceIdentity source={original} />
+
 				<CardishList listHeader="Source Info" className={classNames(styles["edit-list"], "ion-margin-top")} lines="none">
 					<IonItem className={classNames(styles["edit-item-input"], "ion-margin-top")}>
 
@@ -258,95 +245,85 @@ const Inner = ({
 
 						/>
 					</IonItem>
-					{
-						original.type === SourceType.NPROFILE_SOURCE
-						&&
-						<>
-							<IonItem>
-								<IonInput
-									color="primary"
-									label="Bridge URL"
-									labelPlacement="stacked"
-									inputmode="url"
-									placeholder={DEFAULT_BRIDGE_URL}
-									value={bridgeUrl}
-									ref={bridgeInputRef}
+					<IonItem>
+						<IonInput
+							color="primary"
+							label="Bridge URL"
+							labelPlacement="stacked"
+							inputmode="url"
+							placeholder={DEFAULT_BRIDGE_URL}
+							value={bridgeUrl}
+							ref={bridgeInputRef}
 
-									mode="md"
-									fill="outline"
-									className={classNames({
-										["ion-invalid"]: bridgeInputError,
-										["ion-touched"]: bridgeInputTouched,
-										["ion-margin-top"]: true,
+							mode="md"
+							fill="outline"
+							className={classNames({
+								["ion-invalid"]: bridgeInputError,
+								["ion-touched"]: bridgeInputTouched,
+								["ion-margin-top"]: true,
 
-									})}
-									style={{ "--padding-end": "50px" }}
-									errorText="Invalid URL"
-									onIonInput={onBridgeInputChange}
-									onIonBlur={onBridgeBlur}
-									helperText="Enter a valid http URL"
-								/>
-							</IonItem>
-							<IonItem lines="none" className="ion-margin-top">
-								<IonToggle checked={isNDebitDiscoverable} onIonChange={(e) => setIsNDebitDiscoverable(e.detail.checked)}>
-									<IonText className="text-medium">ndebit discoverable</IonText>
-								</IonToggle>
-							</IonItem>
-						</>
-					}
+							})}
+							style={{ "--padding-end": "50px" }}
+							errorText="Invalid URL"
+							onIonInput={onBridgeInputChange}
+							onIonBlur={onBridgeBlur}
+							helperText="Enter a valid http URL"
+						/>
+					</IonItem>
+					<IonItem lines="none" className="ion-margin-top">
+						<IonToggle checked={isNDebitDiscoverable} onIonChange={(e) => setIsNDebitDiscoverable(e.detail.checked)}>
+							<IonText className="text-secondary">ndebit discoverable</IonText>
+						</IonToggle>
+					</IonItem>
 
 
 				</CardishList>
 
-				{
-					original.type === SourceType.NPROFILE_SOURCE
-					&&
-					<div>
-						<IonList
+				<div>
+					<IonList
 
-							lines="none"
-							style={{ borderRadius: "12px", marginTop: "0.5rem" }}
+						lines="none"
+						style={{ borderRadius: "12px", marginTop: "0.5rem" }}
 
-						>
-							<IonListHeader className="text-medium" style={{ fontWeight: "600", fontSize: "1rem" }} lines="full">
-								<IonLabel >Relays</IonLabel>
-								{
-									isEditingRelays
-										?
-										<IonButton style={{ marginRight: "0.5rem" }} onClick={() => setIsEditingRelays(false)}>
-											<IonIcon icon={closeOutline} slot="icon-only" />
-										</IonButton>
-										:
-										<IonButton style={{ marginRight: "0.5rem" }} onClick={() => setIsEditingRelays(true)}>
-											Edit
-										</IonButton>
-								}
-							</IonListHeader>
+					>
+						<IonListHeader className="text-secondary" style={{ fontWeight: "600", fontSize: "1rem" }} lines="full">
+							<IonLabel >Relays</IonLabel>
 							{
 								isEditingRelays
-									? (
-										<>
-											<IonItem>
-												<IonLabel color="warning">
-													<IonText>
-														Your node should be listening on relays you add here
-													</IonText>
-												</IonLabel>
-											</IonItem>
-											<RelayManager relays={relays} setRelays={setRelays} />
-										</>
-									)
-									: relays.map(r => (
-										<IonItem key={r}>
-											<IonText className="text-medium text-weight-medium" style={{ textDecoration: "underline" }}>
-												{r}
-											</IonText>
-										</IonItem>
-									))
+									?
+									<IonButton style={{ marginRight: "0.5rem" }} onClick={() => setIsEditingRelays(false)}>
+										<IonIcon icon={closeOutline} slot="icon-only" />
+									</IonButton>
+									:
+									<IonButton style={{ marginRight: "0.5rem" }} onClick={() => setIsEditingRelays(true)}>
+										Edit
+									</IonButton>
 							}
-						</IonList>
-					</div>
-				}
+						</IonListHeader>
+						{
+							isEditingRelays
+								? (
+									<>
+										<IonItem>
+											<IonLabel color="warning">
+												<IonText>
+													Your node should be listening on relays you add here
+												</IonText>
+											</IonLabel>
+										</IonItem>
+										<RelayManager relays={relays} setRelays={setRelays} />
+									</>
+								)
+								: relays.map(r => (
+									<IonItem key={r}>
+										<IonText className="text-secondary text-weight-medium" style={{ textDecoration: "underline" }}>
+											{r}
+										</IonText>
+									</IonItem>
+								))
+						}
+					</IonList>
+				</div>
 
 
 			</IonContent>
@@ -376,6 +353,16 @@ const Inner = ({
 			</IonFooter>
 		</>
 	)
+}
+
+export function useEditSourceModal() {
+	const { present } = useOverlayCoordinator();
+	return useCallback((source: SourceView) => {
+		return present<EditSourceResult>(
+			(dismiss) => <EditSourceModal source={source} dismiss={dismiss} />,
+			{ cssClass: "wallet-modal" },
+		);
+	}, [present]);
 }
 
 
@@ -410,21 +397,18 @@ const buildSourceChanges = (
 		ops.push({ kind: "label", value: draft.label || null });
 	}
 
-	if (original.type === SourceType.NPROFILE_SOURCE && draft.type === SourceType.NPROFILE_SOURCE) {
-		// bridgeUrl
-		if (changedStr(original.bridgeUrl, draft.bridgeUrl)) {
-			ops.push({ kind: "bridgeUrl", value: draft.bridgeUrl || null });
-		}
-
-		if (original.isNDebitDiscoverable !== draft.isNDebitDiscoverable) {
-			ops.push({ kind: "isNDebitDiscoverable", discoverable: draft.isNDebitDiscoverable });
-		}
-
-		// relays: original.relays is string[] in your SourceView;
-		const { added, removed } = diffSets(original.relays, draft.relays);
-		for (const r of added) ops.push({ kind: "relaySet", relayUrl: r, present: true });
-		for (const r of removed) ops.push({ kind: "relaySet", relayUrl: r, present: false });
+	if (changedStr(original.bridgeUrl, draft.bridgeUrl)) {
+		ops.push({ kind: "bridgeUrl", value: draft.bridgeUrl || null });
 	}
+
+	if (original.isNDebitDiscoverable !== draft.isNDebitDiscoverable) {
+		ops.push({ kind: "isNDebitDiscoverable", discoverable: draft.isNDebitDiscoverable });
+	}
+
+	// relays: original.relays is string[] in your SourceView;
+	const { added, removed } = diffSets(original.relays, draft.relays);
+	for (const r of added) ops.push({ kind: "relaySet", relayUrl: r, present: true });
+	for (const r of removed) ops.push({ kind: "relaySet", relayUrl: r, present: false });
 
 	return ops;
 }

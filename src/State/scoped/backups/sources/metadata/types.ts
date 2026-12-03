@@ -4,21 +4,14 @@ import { Satoshi } from "@/lib/types/units";
 
 
 
-export type MetaForNprofile = {
+export type SourceMetadata = {
 	id: string;
-	beaconName?: string;
-	lastSeenAtMs: number;
 	lpk: string;
 	topicId?: string;
 	balance: Satoshi;
 	maxWithdrable: Satoshi;
 	vanityName?: string;
 	ndebit?: string;
+	noffer?: string;
+	nmanage?: string;
 };
-
-
-
-
-
-export type SourceMetadata = MetaForNprofile
-

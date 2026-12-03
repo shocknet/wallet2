@@ -3,7 +3,6 @@ import { randomBytes } from "@noble/hashes/utils";
 import { bech32 } from 'bech32';
 import axios from "axios";
 import { decode } from "@gandlaf21/bolt11-decode";
-import { WALLET_CLIENT_KEY_STORAGE_KEY } from './Components/SanctumBox/helpers';
 import { nip19 } from 'nostr-tools'
 import { decodeBech32, OfferPointer } from '@shocknet/clink-sdk';
 const { decode: decodeNip19 } = nip19
@@ -26,7 +25,10 @@ export const decodeNoffer = (data: string) => {
 export const locationRegex = new RegExp(/\w{1,}/g)
 
 export const keylinkAppId = import.meta.env.VITE_KEYLINK_APP_ID || ""
-export const WALLET_URL = import.meta.env.WALLET_URL || "https://my.shockwallet.app"
+const appUrl = import.meta.env.VITE_APP_URL
+export const WALLET_URL = appUrl && !/^[a-z][a-z\d+.-]*:/i.test(appUrl)
+	? `https://${appUrl}`
+	: appUrl
 export const DEVICE_ID_STORAGE_KEY = "DEVICE_ID"
 export const HTTP_ADMIN_TOKEN_STORAGE_KEY = "HTTP_ADMIN_TOKEN"
 export const HTTP_AUTH_TOKEN_STORAGE_KEY = "HTTP_AUTH_TOKEN"
@@ -36,8 +38,12 @@ export const HAS_MIGRATED_TO_IDENTITIES_STORAGE_KEY = "HAS_MIGRATED_TO_IDENTITIE
 export const NOSTR_PUBLIC_KEY_STORAGE_KEY = "NOSTR_PUBLIC_KEY"
 export const NOSTR_RELAYS = import.meta.env.VITE_NOSTR_RELAYS ? [import.meta.env.VITE_NOSTR_RELAYS] : ["wss://relay.lightning.pub"]
 export const OLD_NOSTR_PUB_DESTINATION = "e306c45ee0a7c772540f1dc88b00f79d2d3910bfd4047e910584998de9c9e2be";
-export const NOSTR_PUB_DESTINATION = import.meta.env.VITE_NOSTR_PUB_DESTINATION || "76ed45f00cea7bac59d8d0b7d204848f5319d7b96c140ffb6fcbaaab0a13d44e";
+export const NOSTR_PUB_DESTINATION = import.meta.env.VITE_NOSTR_PUB_DESTINATION || "5b577b0fb541b3a5d5702b298de0041c4f322ef8ea54b3464b1f22bbe4725678";
 export const DEFAULT_BRIDGE_URL = import.meta.env.VITE_DEFAULT_BRIDGE_URL || "https://shockwallet.app";
+export const BEACON_PUBLISH_INTERVAL_MS = 60 * 1000;
+export const BEACON_STALE_OLDER_THAN = 2 * BEACON_PUBLISH_INTERVAL_MS;
+/** Collapse visibility flicker when listeners react to the app becoming active. */
+export const APP_ACTIVE_DEBOUNCE_MS = 300;
 export const defaultMempool = "https://mempool.space/api/v1/fees/recommended";
 export const SANCTUM_URL = import.meta.env.VITE_SANCTUM_URL || "https://test-auth.shock.network"
 export const TIMESTAMP_STORAGE_KEY = "BACKUP_TIMESTAMP";
@@ -49,7 +55,7 @@ export const options: any = {
 	very: "Very well.",
 	mine: "It's my node.",
 }
-export const ignoredStorageKeys = [DEVICE_ID_STORAGE_KEY, SANCTUM_ACCESS_TOKEN_STORAGE_KEY, WALLET_CLIENT_KEY_STORAGE_KEY]
+export const ignoredStorageKeys = [DEVICE_ID_STORAGE_KEY, SANCTUM_ACCESS_TOKEN_STORAGE_KEY]
 
 function padZero(number: number) {
 	return number.toString().padStart(2, '0');

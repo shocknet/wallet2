@@ -24,7 +24,8 @@ export default defineConfig({
 		}),
 		VitePWA({
 			selfDestroying: isNativeBuild,
-			registerType: 'autoUpdate',
+			registerType: 'prompt',
+			injectRegister: false,
 			strategies: "injectManifest",
 			srcDir: "src",
 			filename: "sw.ts",
@@ -36,7 +37,7 @@ export default defineConfig({
 				short_name: 'App',
 				description: 'Lightning for Everyone',
 				theme_color: '#29abe2',
-				background_color: '#16191c',
+				background_color: '#15191c',
 				icons: [
 					{
 						src: 'pwa-64x64.png',

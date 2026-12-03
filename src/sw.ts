@@ -1,14 +1,23 @@
-/// <reference lib="webworker" />
-declare const self: ServiceWorkerGlobalScope;
-
 import { clientsClaim } from 'workbox-core'
 import { cleanupOutdatedCaches, precacheAndRoute } from 'workbox-precaching'
-import { parseEnvelopeJsonString } from './notifications/push/intentBus';
+import { parseEnvelopeJsonString } from './notifications/push/helpers';
 
-self.skipWaiting()
+declare let self: ServiceWorkerGlobalScope
+
+// An update waits for the user to tap Refresh. Taking over on its own would
+// drop the files the open page already loaded.
+self.addEventListener('message', (event) => {
+	if (event.data?.type === 'SKIP_WAITING') self.skipWaiting()
+})
 clientsClaim()
-precacheAndRoute(self.__WB_MANIFEST)
+
 cleanupOutdatedCaches()
+
+
+precacheAndRoute(self.__WB_MANIFEST)
+
+
+
 
 self.addEventListener("notificationclick", (event) => {
 	console.log("[SW] Notification clicked");

@@ -15,7 +15,6 @@ import {
 	IonItem,
 	IonLabel,
 	IonList,
-	IonModal,
 	IonNote,
 	IonPopover,
 	IonSpinner,
@@ -24,7 +23,8 @@ import {
 	IonTitle,
 	IonToolbar
 } from "@ionic/react";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useOverlayCoordinator, type Dismiss, type OverlayChoice } from "@/overlay";
 import styles from "./styles/index.module.scss";
 import classNames from "classnames";
 import { checkmark, closeOutline, copy, informationCircle, pencilOutline } from "ionicons/icons";
@@ -32,37 +32,30 @@ import { InputClassification } from "@/lib/types/parse";
 import NofferInfoDisplay from "@/Components/common/info/nofferInfoDisplay";
 import LnurlInfoDisplay from "@/Components/common/info/lnurlInfoDisplay";
 import { sourcesActions } from "@/State/scoped/backups/sources/slice";
-import { useAppDispatch, useAppSelector } from "@/State/store/hooks";
-import { selectSourceViewById } from "@/State/scoped/backups/sources/selectors";
+import { useAppDispatch } from "@/State/store/hooks";
 import SourceCard from "@/Components/SourceCard";
+import { isInFlightOutgoingInvoice } from "@/State/scoped/backups/sources/history/helpers";
 
 
 
-interface Props {
-	isOpen: boolean;
-	onClose: () => void;
-	operation: SourceOperation | null;
-}
+export type OperationInfoOptions = {
+	operation: SourceOperation;
+};
 
+type OperationModalProps = OperationInfoOptions & {
+	dismiss: Dismiss<OverlayChoice>;
+};
 
-
-const OperationModal = ({ isOpen, onClose, operation }: Props) => {
-	if (!operation) return null;
-
+function OperationModal({ operation, dismiss }: OperationModalProps) {
 	return (
-		<IonModal
-			isOpen={isOpen}
-			onDidDismiss={onClose}
-			style={{ "--background": "var(--ion-color-secondary)" }}
-			className="wallet-modal"
-		>
+		<>
 			<IonHeader>
 				<IonToolbar>
 					<IonTitle>
 						Operation Info
 					</IonTitle>
 					<IonButtons slot="end">
-						<IonButton onClick={onClose} fill="clear">
+						<IonButton onClick={() => dismiss({ role: "cancel" })} fill="clear">
 							<IonIcon icon={closeOutline} slot="icon-only" />
 						</IonButton>
 					</IonButtons>
@@ -73,7 +66,7 @@ const OperationModal = ({ isOpen, onClose, operation }: Props) => {
 				{
 					operation.type === "ON-CHAIN" ? (
 						<OnChainOperation operation={operation} />
-					) : (operation.type === "LNURL_WITHDRAW" || operation.type === "INVOICE") ? (
+					) : (operation.type === "INVOICE") ? (
 						<InvoiceOperation operation={operation} />
 					) : (operation.type === "USER_TO_USER") ? (
 						<UserToUserOperation operation={operation} />
@@ -85,11 +78,21 @@ const OperationModal = ({ isOpen, onClose, operation }: Props) => {
 					<SourceSection sourceId={operation.sourceId} />
 				}
 			</IonContent>
-		</IonModal>
+		</>
 	)
 }
 
-export default OperationModal;
+export function useOperationInfoModal() {
+	const { present } = useOverlayCoordinator();
+	return useCallback((operation: SourceOperation) => {
+		return present<OverlayChoice>(
+			(dismiss) => <OperationModal operation={operation} dismiss={dismiss} />,
+			{
+				cssClass: "wallet-modal",
+			},
+		);
+	}, [present]);
+}
 
 
 
@@ -156,7 +159,7 @@ const OnChainOperation = ({ operation }: { operation: SourceOperationOnChain | S
 			<IonList lines="none" style={{ borderRadius: "12px" }}>
 				<IonItem>
 					<IonLabel color="primary">Amount</IonLabel>
-					<IonText color="primary">{operation.inbound ? "" : "-"}{formatBitcoin(satsToBtc(operation.amount))} <IonText color="light">BTC</IonText></IonText>
+					<IonText color="primary">{operation.inbound ? "" : "-"}{formatBitcoin(satsToBtc(operation.amount))} <IonText className="text-muted">BTC</IonText></IonText>
 
 				</IonItem>
 				<IonItem>
@@ -204,7 +207,7 @@ const OnChainOperation = ({ operation }: { operation: SourceOperationOnChain | S
 								<div className={styles["long-text-container"]}>
 									<div className={styles["long-text-text"]}>
 
-										<IonNote className={classNames("ion-text-wrap text-low", styles["text"])}>{data.txHash}</IonNote>
+										<IonNote className={classNames("ion-text-wrap text-muted", styles["text"])}>{data.txHash}</IonNote>
 									</div>
 									<div className={styles["long-text-icon"]}>
 										<IonButton size="large" shape="round" fill="clear">
@@ -231,13 +234,12 @@ const InvoiceOperation = ({ operation }: { operation: SourceOperationInvoice | S
 		let status: string | JSX.Element = "";
 		let serviceFee: number | null = null;
 		let networkFee: number | null = null;
-		if ("optimistic" in operation && operation.optimistic) {
+		if (isInFlightOutgoingInvoice(operation)) {
 			status = "Pending";
 		} else {
-			const isFromLnurlW = operation.type === "LNURL_WITHDRAW";
 			status = operation.internal ? "Completed (internal)" : "Completed";
-			serviceFee = isFromLnurlW ? null : operation.serviceFee;
-			networkFee = isFromLnurlW ? null : operation.internal ? null : operation.networkFee;
+			serviceFee = operation.serviceFee;
+			networkFee = operation.internal ? null : operation.networkFee;
 		}
 		return { status, serviceFee, networkFee };
 	}, [operation]);
@@ -290,7 +292,7 @@ const InvoiceOperation = ({ operation }: { operation: SourceOperationInvoice | S
 				<IonItem>
 					<IonLabel color="primary">
 						Invoice
-						<IonNote style={{ display: "block", fontSize: "0.8rem" }} className="ion-text-wrap text-low">{operation.invoice}</IonNote>
+						<IonNote style={{ display: "block", fontSize: "0.8rem" }} className="ion-text-wrap text-muted">{operation.invoice}</IonNote>
 					</IonLabel>
 					<IonIcon icon={copy} slot="end" onClick={() => navigator.clipboard.writeText(operation.invoice)} />
 				</IonItem>
@@ -300,7 +302,7 @@ const InvoiceOperation = ({ operation }: { operation: SourceOperationInvoice | S
 						<IonItem>
 							<IonLabel color="primary">
 								Invoice Memo
-								<IonNote style={{ display: "block", fontSize: "0.9rem" }} className="ion-text-wrap text-low">{operation.invoiceMemo}</IonNote>
+								<IonNote style={{ display: "block", fontSize: "0.9rem" }} className="ion-text-wrap text-muted">{operation.invoiceMemo}</IonNote>
 							</IonLabel>
 						</IonItem>
 					)
@@ -392,18 +394,12 @@ const UserToUserOperation = ({ operation }: { operation: SourceUserToUserOperati
 }
 
 const SourceSection = ({ sourceId }: { sourceId: string }) => {
-
-
-	const source = useAppSelector(state => selectSourceViewById(state, sourceId))
-
-	if (!source) return null
-
 	return (
 		<>
 			<SectionDivider title="Source" />
 
 			<IonList className="secondary" lines="none">
-				<SourceCard source={source} button={false} onClick={() => { }} />
+				<SourceCard sourceId={sourceId} button={false} onClick={() => { }} />
 
 			</IonList>
 		</>
@@ -473,7 +469,7 @@ const NoteField = ({ note: initialNote, sourceId, operationId }: { note?: string
 							<div className={styles["long-text-container"]}>
 								<div className={styles["long-text-text"]}>
 
-									<IonNote className={classNames("ion-text-wrap text-medium", styles["text"])}>{note || <span style={{ opacity: 0.8 }}>&lt;no note&gt;</span>}</IonNote>
+									<IonNote className={classNames("ion-text-wrap text-secondary", styles["text"])}>{note || <span style={{ opacity: 0.8 }}>&lt;no note&gt;</span>}</IonNote>
 								</div>
 								<div className={styles["long-text-icon"]}>
 

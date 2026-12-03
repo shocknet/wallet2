@@ -27,11 +27,11 @@ $clear-color: #E2E2E2;
 
 
 /* body {
-	background-color: #16191c;
+	background-color: #15191c;
 	color: #fcfcfc;
 	font-family: Arial, Helvetica, sans-serif;
 	// ion variables override
-	--ion-background-color: #16191c;
+	--ion-background-color: #15191c;
 	--ion-text-color: #fcfcfc;
 	--ion-font-family: Arial, Helvetica, sans-serif;
 	//toastify
@@ -47,12 +47,6 @@ $clear-color: #E2E2E2;
 	}
 } */
 
-#root {
-	position: relative;
-	height: 100vh;
-	min-height: 100vh;
-	max-height: 100vh;
-}
 
 
 
@@ -60,41 +54,6 @@ $clear-color: #E2E2E2;
 @mixin buttonPrimary {
 	border: none;
 	background-color: transparent;
-}
-
-.error-page {
-	text-align: center;
-	padding: 20px;
-	margin-top: 35vh;
-
-	&>div {
-		position: fixed;
-		top: 4%;
-		left: 5%;
-
-		&>button {
-			@include buttonPrimary;
-			font-size: 20px;
-			color: #a3a3a3;
-			text-decoration: underline;
-		}
-	}
-
-	&>h2 {
-		font-size: 25px;
-	}
-
-	&>button {
-		@include buttonPrimary;
-		font-size: 18px;
-		color: #ffff;
-		text-decoration: underline;
-	}
-
-	&>p {
-		font-size: 20px;
-		color: #ab4747;
-	}
 }
 
 input:focus-visible {
@@ -170,15 +129,12 @@ input[type=number] {
 @import "./Pages/Loader/Loader.scss";
 
 
-@import "./Pages/Invitations/Invitations.scss";
 @import "./Pages/Manage//Manage.scss";
 @import "./Pages/Channels/Channels.scss";
-@import "./Pages/Send/Send.scss";
 
 @import "./Pages/Automation/Auto.scss";
 
 @import "./Pages/Notify/notify.scss";
-@import "./Pages/LinkedApp/linkedApp.scss";
 @import "./Pages/Offers//Offers.scss";
 
 @import "./Containers/Header/Header.scss";

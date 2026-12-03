@@ -1,25 +1,28 @@
-import { isAnyOf } from "@reduxjs/toolkit";
 import { ListenerSpec } from "@/State/listeners/lifecycle/lifecycle";
 import { listenerKick } from "@/State/listeners/actions";
 import { pushTokenUpdated } from "@/notifications/push/actions";
-import { getCachedPushToken, hydratePushTokenCache } from "@/notifications/push/tokenCache";
-import { selectNprofileViews, selectSourceViewById, NprofileView } from "@/State/scoped/backups/sources/selectors";
-import { sourcesActions } from "@/State/scoped/backups/sources/slice";
+import { readLiveSourceViews, selectSourceViewById, SourceView } from "@/State/scoped/backups/sources/selectors";
 import { getNostrClient } from "@/Api/nostr";
 import { getDeviceId } from "@/constants";
-import type { RootState } from "@/State/store/store";
-import { becameFresh, exists, isFresh, isNprofile, justAdded } from "../predicates";
-import { SourceType } from "@/State/scoped/common";
+import type { AppDispatch, RootState } from "@/State/store/store";
+import { sourceIdsThatBecameFresh, sourceJustAdded } from "../predicates";
+import dLogger from "@/Api/helpers/debugLog";
+import { selectPushStatus } from "@/State/runtime/slice";
+import { beaconsActions } from "@/State/scoped/beacons/slice";
 
 
-async function enrollTokenForSources(token: string, state: RootState) {
-	const views = selectNprofileViews(state);
+const log = dLogger.withContext({ component: "push-enrollment" });
+
+function getPushToken(state: RootState) {
+	const pushStatus = selectPushStatus(state);
+	return pushStatus != null && pushStatus.status === "registered" ? pushStatus.token : null;
+}
+
+async function enrollTokenForSources(token: string, views: SourceView[]) {
 	if (!views.length) {
-		console.log("[Push] No nprofile sources to enroll token with");
 		return;
 	}
 
-	console.log(`[Push] Enrolling token with ${views.length} sources`);
 	for (const source of views) {
 		try {
 			const client = await getNostrClient(
@@ -30,90 +33,71 @@ async function enrollTokenForSources(token: string, state: RootState) {
 				device_id: getDeviceId(),
 				firebase_messaging_token: token,
 			});
-			console.log(`[Push] Enrolled token with source ${source.label}:`, result.status);
+			log.info("enrolled_token_with_source", { data: { sourceLabel: source.label, status: result.status } });
 		} catch (err) {
-			console.error(`[Push] Failed to enroll token with source ${source.label}:`, err);
+			log.error("failed_to_enroll_token_with_source", { data: { sourceLabel: source.label, error: err instanceof Error ? err.message : "Unknown error" } });
 		}
 	}
 }
 
-export const pushEnrollmentSpec: ListenerSpec = {
+export const pushEnrollmentSpec: ListenerSpec<RootState, AppDispatch> = {
 	name: "push-enrollment",
 	listeners: [
+		// When the listener is kicked, we need to enroll the token for all sources
 		(add) =>
 			add({
 				actionCreator: listenerKick,
 				effect: async (_, listenerApi) => {
-					await hydratePushTokenCache();
-					const token = getCachedPushToken();
+					listenerApi.cancelActiveListeners();
+					const state = listenerApi.getState();
+					const token = getPushToken(state);
 					if (!token) return;
-					await enrollTokenForSources(token, listenerApi.getState());
+					const sources = readLiveSourceViews(state);
+					await enrollTokenForSources(token, sources);
 				}
 			}),
+		// When the push token is updated (new token), we need to enroll the token for all sources
 		(add) =>
 			add({
 				actionCreator: pushTokenUpdated,
 				effect: async (action, listenerApi) => {
 					listenerApi.cancelActiveListeners();
-					await enrollTokenForSources(action.payload.token, listenerApi.getState());
+					const state = listenerApi.getState();
+					const token = getPushToken(state);
+					if (!token) return;
+					const sources = readLiveSourceViews(state);
+					await enrollTokenForSources(action.payload.token, sources);
 				}
 			}),
+		// when just added
 		(add) =>
 			add({
-				predicate: (action, curr, prev) =>
-				(
-					(
-						isAnyOf(sourcesActions.applyRemoteSource, sourcesActions._createDraftDoc)(action) &&
-						exists(curr, action.payload.sourceId) &&
-						isNprofile(curr, action.payload.sourceId) &&
-						justAdded(curr, prev, action.payload.sourceId) &&
-						isFresh(curr, action.payload.sourceId)
-					)
-					||
-					(
-						sourcesActions.recordBeaconForSource.match(action) &&
-						exists(curr, action.payload.sourceId) &&
-						becameFresh(curr, prev, action.payload.sourceId)
-					)
-				),
-			effect: async (action, listenerApi) => {
-				const { sourceId } = action.payload as { sourceId: string };
-				const state = listenerApi.getState();
-				const source = selectSourceViewById(state, sourceId);
-				
-				if (!source) {
-					console.warn(`[Push] Source ${sourceId} not found for enrollment`);
-					return;
+				predicate: (action, curr, prev) => sourceJustAdded(action, curr, prev),
+				effect: async (action, listenerApi) => {
+					const { sourceId } = action.payload as { sourceId: string };
+					const state = listenerApi.getState();
+					const source = selectSourceViewById(state, sourceId);
+					if (!source) return;
+					const token = getPushToken(state);
+					if (!token) return;
+					await enrollTokenForSources(token, [source]);
 				}
-
-				if (source.type !== SourceType.NPROFILE_SOURCE) {
-					console.log(`[Push] Source ${source.label} is not an nprofile source, skipping enrollment`);
-					return;
-				}
-
-				await hydratePushTokenCache();
-				const token = getCachedPushToken();
-				if (!token) {
-					console.log("[Push] No cached token available for new source enrollment");
-					return;
-				}
-
-				console.log(`[Push] Enrolling token with new/fresh source: ${source.label}`);
-				try {
-					const nprofileSource = source as NprofileView;
-					const client = await getNostrClient(
-						{ pubkey: nprofileSource.lpk, relays: nprofileSource.relays },
-						nprofileSource.keys
-					);
-					const result = await client.EnrollMessagingToken({
-						device_id: getDeviceId(),
-						firebase_messaging_token: token,
-					});
-					console.log(`[Push] Enrolled token with source ${source.label}:`, result.status);
-				} catch (err) {
-					console.error(`[Push] Failed to enroll token with source ${source.label}:`, err);
-				}
-			}
 			}),
+		// when sources become fresh
+		(add) =>
+			add({
+				actionCreator: beaconsActions.recordBeacon,
+				effect: (action, listenerApi) => {
+					const curr = listenerApi.getState();
+					const token = getPushToken(curr);
+					if (!token) return;
+					const prev = listenerApi.getOriginalState();
+					const views = sourceIdsThatBecameFresh(action.payload.lpk, curr, prev)
+						.map(id => selectSourceViewById(curr, id))
+						.filter((source): source is SourceView => source != null);
+					return enrollTokenForSources(token, views);
+				}
+			})
+
 	]
 };

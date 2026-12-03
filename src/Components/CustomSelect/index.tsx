@@ -40,6 +40,7 @@ export function CustomSelect<T>({
 	label,
 	getIndex,
 	placeholder = 'Select...',
+	className = 'w-full',
 }: GenericSelectProps<T>) {
 	const [isOpen, setIsOpen] = useState(false);
 
@@ -49,7 +50,7 @@ export function CustomSelect<T>({
 	};
 
 	return (
-		<div className="w-full">
+		<div className={className}>
 
 			{/* Select looking input to show the selected value and also trigger the select modal */}
 			<IonItem
@@ -59,10 +60,10 @@ export function CustomSelect<T>({
 				onClick={() => setIsOpen(true)}
 				className="
 					custom-select-ion-item-button
-					[--background:var(--ion-color-light)]
+					[--background:var(--ion-color-surface)]
 					[--border-color:var(--ion-background-color-step-500, gray)]
 					border-b
-					border-b-[var(--ion-background-color-step-500)]
+					border-b-[gray]
 					min-h-14
 				"
 			>
@@ -83,14 +84,14 @@ export function CustomSelect<T>({
 
 
 			<IonModal isOpen={isOpen} onDidDismiss={() => setIsOpen(false)} id="alert-select-modal">
-				<div className="bg-[var(--ion-color-light)]">
+				<div className="bg-[var(--app-surface)]">
 					<div className="px-5 pb-4 pt-5">
 						{
-							title && <h2 className="m-0 font-medium text-medium text-xl">{title}</h2>
+							title && <h2 className="m-0 font-medium text-secondary text-xl">{title}</h2>
 						}
 
 						{subTitle && (
-							<h3 className="m-0 font-normal text-low text-base">{subTitle}</h3>
+							<h3 className="m-0 font-normal text-muted text-base">{subTitle}</h3>
 						)}
 					</div>
 					<div className="max-h-[min(25vh,240px)] overflow-y-auto overscroll-contain">
@@ -119,7 +120,7 @@ export function CustomSelect<T>({
 					</div>
 				</div>
 				<IonFooter className="ion-no-border" >
-					<IonToolbar color="light">
+					<IonToolbar color="surface">
 						<IonButtons slot="end">
 							<IonButton color="medium" onClick={() => setIsOpen(false)}>Cancel</IonButton>
 						</IonButtons>
