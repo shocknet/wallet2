@@ -2,7 +2,14 @@ import { getBootstrapMigrationTarget, isDeprecatedBootstrapKey } from "@/lib/boo
 import type { SourceDocV0 } from "./schema";
 import type { SourcesState } from "./state";
 
+function mergeRotatedRelayFlag(doc: SourceDocV0, relay: string) {
+	const existing = doc.relays[relay] ?? doc.relays[`${relay}/`];
+	if (existing?.present) return existing;
+	return { present: true, clock: { v: 0, by: doc.keys.publicKey } };
+}
+
 export function rotateBootstrapSource(doc: SourceDocV0): SourceDocV0 {
+	if (doc.deleted.value) return doc;
 	const target = getBootstrapMigrationTarget(doc.lpk);
 	if (!target) return doc;
 
@@ -10,7 +17,7 @@ export function rotateBootstrapSource(doc: SourceDocV0): SourceDocV0 {
 	// Keep it stable as the transport destination changes.
 	const relays = Object.fromEntries(target.relays.map(relay => [
 		relay,
-		{ present: true, clock: { v: 0, by: doc.keys.publicKey } },
+		mergeRotatedRelayFlag(doc, relay),
 	]));
 	return { ...doc, lpk: target.pubkey, relays };
 }
@@ -20,8 +27,16 @@ export function migratePersistedBootstrapSources(state: SourcesState) {
 		const source = state.docs.entities[id];
 		if (!source) continue;
 
+		const prevDraftLpk = source.draft.lpk;
+		const prevBaseLpk = source.base?.lpk;
 		source.draft = rotateBootstrapSource(source.draft);
 		if (source.base) source.base = rotateBootstrapSource(source.base);
+
+		const rotated = source.draft.lpk !== prevDraftLpk || (!!source.base && source.base.lpk !== prevBaseLpk);
+		if (rotated && !source.draft.deleted.value) {
+			source.dirty = true;
+			source.pendingBootstrapSync = true;
+		}
 
 		const metadata = state.metadata.entities[id];
 		if (!metadata) continue;

@@ -37,10 +37,11 @@ describe("bootstrap key rotation", () => {
 		const { memoryStorage } = await import("@tests/support/memoryStorage");
 		const source = createTestSource({
 			lpk: retired,
+			dirty: false,
 			doc: { admin_token: newLww("admin-enroll-token-1", TEST_CLOCK_BY) },
 			meta: { vanityName: "alice@shockwallet.app", noffer: "old offer", ndebit: "old debit", nmanage: "old manage" },
 		});
-		const other = createTestSource();
+		const other = createTestSource({ dirty: false });
 		const history = { ids: [`${source.id}/payment`], cursor: emptyCursor() };
 		const state = {
 			...sourcesStateOf([source, other], { historyOverride: { bySource: { [source.id]: history } } }),
@@ -72,15 +73,94 @@ describe("bootstrap key rotation", () => {
 		expect(rotated.admin_token.value).toBe("admin-enroll-token-1");
 		expect(rotated.lpk).toBe(replacement);
 		expect(Object.keys(rotated.relays)).toEqual([relay]);
+		expect(updated.docs.entities[source.id]!.dirty).toBe(true);
+		expect(updated.docs.entities[source.id]!.pendingBootstrapSync).toBe(true);
 		expect(updated.history.bySource[source.id]).toEqual(history);
 		expect(updated.metadata.entities[source.id]).toEqual({
 			...source.meta, lpk: replacement, noffer: undefined, ndebit: undefined, nmanage: undefined,
 		});
 		expect(updated.docs.entities[other.id]!.draft).toEqual(other.doc);
+		expect(updated.docs.entities[other.id]!.dirty).toBe(false);
+		expect(updated.docs.entities[other.id]!.pendingBootstrapSync).toBeUndefined();
 		expect(await boot()).toEqual(updated);
 	});
 
-	it("routes a restored or repeated remote backup to the replacement and respects a tombstone", async () => {
+	it("preserves existing relay clocks when rotation keeps the same relay", async () => {
+		const { rotateBootstrapSource } = await import("./bootstrapRotation");
+		const { createTestSource } = await import("@tests/support/sourcesHelpers");
+		const existingFlag = { present: true, clock: { v: 3, by: "device-existing-1234567890" } };
+		const source = createTestSource({
+			lpk: retired,
+			doc: { relays: { [relay]: existingFlag } },
+		});
+		const rotated = rotateBootstrapSource(source.doc);
+		expect(rotated.lpk).toBe(replacement);
+		expect(rotated.relays[relay]).toEqual(existingFlag);
+	});
+
+	it("does not let rotating a disabled relay defeat a deletion at the same clock", async () => {
+		const { migratePersistedBootstrapSources, rotateBootstrapSource } = await import("./bootstrapRotation");
+		const { sourcesSlice, sourcesActions } = await import("./slice");
+		const { createTestSource, sourcesStateOf } = await import("@tests/support/sourcesHelpers");
+		const disabledRelay = { present: false, clock: { v: 3, by: "device-existing-1234567890" } };
+		const active = createTestSource({
+			lpk: retired,
+			dirty: false,
+			doc: { relays: { [relay]: disabledRelay } },
+		});
+		const tombstone = {
+			...active.doc,
+			deleted: { value: true, clock: { v: 3, by: "device-existing-1234567890" } },
+		};
+		expect(rotateBootstrapSource(tombstone)).toEqual(tombstone);
+
+		const deletedPersisted = migratePersistedBootstrapSources(structuredClone(sourcesStateOf([
+			{ ...active, doc: tombstone },
+		])));
+		expect(deletedPersisted.docs.entities[active.id]!.dirty).toBe(false);
+		expect(deletedPersisted.docs.entities[active.id]!.pendingBootstrapSync).toBeUndefined();
+
+		const rotatedState = migratePersistedBootstrapSources(structuredClone(sourcesStateOf([active])));
+		const purged = sourcesSlice.reducer(
+			rotatedState,
+			sourcesActions.applyRemoteSource({ sourceId: active.id, remote: tombstone }),
+		);
+		expect(purged.docs.entities[active.id]).toBeUndefined();
+	});
+
+	it("gives back-to-back source backups within the same second a strictly newer created_at", async () => {
+		vi.useFakeTimers();
+		vi.setSystemTime(1_700_000_000_000);
+		const publishedEvents: Array<{ created_at: number }> = [];
+		vi.doMock("@/Api/nostrHandler", async (importOriginal) => {
+			const actual = await importOriginal<typeof import("@/Api/nostrHandler")>();
+			return {
+				...actual,
+				publishNostrEvent: vi.fn(async (event: { created_at: number }) => {
+					publishedEvents.push(event);
+				}),
+			};
+		});
+		try {
+			const { saveSourceDocEvent } = await import("@/State/identitiesRegistry/helpers/nostr");
+			const ext = {
+				getPublicKey: async () => "pubkey-1",
+				getRelays: async () => ({ [relay]: { read: true, write: true } }),
+				encrypt: async (_pk: string, plaintext: string) => plaintext,
+				signEvent: async <T extends object>(event: T) => event,
+			} as any;
+
+			const t1 = await saveSourceDocEvent(ext, "{\"v\":1}", "source@dtag");
+			const t2 = await saveSourceDocEvent(ext, "{\"v\":2}", "source@dtag");
+			expect(t1).toBe(1_700_000_000);
+			expect(t2).toBe(1_700_000_001);
+			expect(publishedEvents.map(e => e.created_at)).toEqual([1_700_000_000, 1_700_000_001]);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it("routes a restored or repeated remote backup to the replacement, flags sync, and respects a tombstone", async () => {
 		const { sourcesSlice, sourcesActions } = await import("./slice");
 		const { createTestSource } = await import("@tests/support/sourcesHelpers");
 		const { bump } = await import("@/State/sync/lww");
@@ -88,13 +168,87 @@ describe("bootstrap key rotation", () => {
 		const action = sourcesActions.applyRemoteSource({ sourceId: source.id, remote: source.doc });
 		const restored = sourcesSlice.reducer(undefined, action);
 		expect(restored.docs.entities[source.id]!.draft.lpk).toBe(replacement);
+		expect(restored.docs.entities[source.id]!.dirty).toBe(true);
+		expect(restored.docs.entities[source.id]!.pendingBootstrapSync).toBe(true);
 		expect(restored.metadata.entities[source.id]!.lpk).toBe(replacement);
 		const synced = sourcesSlice.reducer(restored, action);
 		expect(synced.docs.ids).toEqual([source.id]);
 		expect(synced.docs.entities[source.id]!.draft.lpk).toBe(replacement);
+		expect(synced.docs.entities[source.id]!.dirty).toBe(true);
+		const updatedRemote = { ...synced.docs.entities[source.id]!.draft };
+		const clean = sourcesSlice.reducer(
+			synced,
+			sourcesActions.applyRemoteSource({ sourceId: source.id, remote: updatedRemote }),
+		);
+		expect(clean.docs.entities[source.id]!.dirty).toBe(false);
+		expect(clean.docs.entities[source.id]!.pendingBootstrapSync).toBeUndefined();
 		const tombstone = { ...source.doc, deleted: bump(source.doc.deleted, true, source.keys.publicKey) };
-		const removed = sourcesSlice.reducer(synced, sourcesActions.applyRemoteSource({ sourceId: source.id, remote: tombstone }));
+		const removed = sourcesSlice.reducer(clean, sourcesActions.applyRemoteSource({ sourceId: source.id, remote: tombstone }));
 		expect(removed.docs.ids).toEqual([]);
+	});
+
+	it("publishes the rotated source doc to Nostr backups after migration and on old remote pull without looping", async () => {
+		vi.useFakeTimers();
+		const saveSourceMock = vi.fn().mockResolvedValue(1);
+		vi.doMock("@/State/identitiesRegistry/helpers/identityNostrApi", () => ({
+			getActiveIdentityNostrApi: vi.fn().mockResolvedValue({ id: "api" }),
+		}));
+		vi.doMock("@/State/identitiesRegistry/helpers/nostr", () => ({
+			saveSourceDocEvent: saveSourceMock,
+			saveNip78Event: vi.fn().mockResolvedValue(1),
+		}));
+		vi.doMock("@/State/identitiesRegistry/helpers/processDocs", async (importOriginal) => {
+			const actual = await importOriginal<typeof import("@/State/identitiesRegistry/helpers/processDocs")>();
+			return {
+				...actual,
+				getSourceDocDtag: vi.fn(async (pubkey: string, sourceId: string) => `source@${pubkey}-${sourceId}`),
+			};
+		});
+		try {
+			const { migratePersistedBootstrapSources } = await import("./bootstrapRotation");
+			const { sourcesActions } = await import("./slice");
+			const { publisherSpec } = await import("@/State/listeners/publisher/publisher");
+			const { createTestSource, sourcesStateOf } = await import("@tests/support/sourcesHelpers");
+			const { makeListenerStore } = await import("@tests/support/listenerStore");
+
+			const local = createTestSource({ lpk: retired, dirty: false });
+			const migratedState = migratePersistedBootstrapSources(structuredClone(sourcesStateOf([local])));
+			const { store } = makeListenerStore({
+				specs: [publisherSpec],
+				sources: migratedState,
+				loadIdentity: true,
+			});
+
+			await vi.runAllTimersAsync();
+			expect(saveSourceMock).toHaveBeenCalledTimes(1);
+			const published = JSON.parse(saveSourceMock.mock.calls[0][1] as string);
+			expect(published.lpk).toBe(replacement);
+			expect(published.source_id).toBe(local.id);
+			expect(store.getState().scoped.sources.docs.entities[local.id]!.dirty).toBe(false);
+
+			// Echo of the published doc does not republish
+			store.dispatch(sourcesActions.applyRemoteSource({ sourceId: local.id, remote: published }));
+			await vi.runAllTimersAsync();
+			expect(saveSourceMock).toHaveBeenCalledTimes(1);
+
+			// Pulling a stale backup with the retired key republishes the replacement once
+			const staleRemote = createTestSource({ lpk: retired, dirty: false });
+			store.dispatch(sourcesActions.applyRemoteSource({ sourceId: staleRemote.id, remote: staleRemote.doc }));
+			await vi.runAllTimersAsync();
+			expect(saveSourceMock).toHaveBeenCalledTimes(2);
+			const healed = JSON.parse(saveSourceMock.mock.calls[1][1] as string);
+			expect(healed.lpk).toBe(replacement);
+			expect(healed.source_id).toBe(staleRemote.id);
+
+			store.dispatch(sourcesActions.applyRemoteSource({ sourceId: staleRemote.id, remote: healed }));
+			await vi.runAllTimersAsync();
+			expect(saveSourceMock).toHaveBeenCalledTimes(2);
+		} finally {
+			vi.doUnmock("@/State/identitiesRegistry/helpers/identityNostrApi");
+			vi.doUnmock("@/State/identitiesRegistry/helpers/nostr");
+			vi.doUnmock("@/State/identitiesRegistry/helpers/processDocs");
+			vi.useRealTimers();
+		}
 	});
 
 	it("retargets a pre-identity wallet backup imported by the legacy migration", async () => {

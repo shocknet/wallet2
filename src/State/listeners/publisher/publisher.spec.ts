@@ -11,7 +11,7 @@ import { getSourceDocDtag, identityDocDtag } from "@/State/identitiesRegistry/he
 import { identityActions } from "@/State/scoped/backups/identity/slice";
 import { sourcesActions } from "@/State/scoped/backups/sources/slice";
 import { TEST_CLOCK_BY, TEST_IDENTITY_PUBKEY } from "@tests/support/identityFixtures";
-import { createTestSource, createTestSources, type TestSource } from "@tests/support/sourcesHelpers";
+import { createTestSource, createTestSources, sourcesStateOf, type TestSource } from "@tests/support/sourcesHelpers";
 import { makeListenerStore } from "@tests/support/listenerStore";
 import { publisherSpec, DEBOUNCE_MS } from "./publisher";
 
@@ -139,6 +139,47 @@ describe("publisher", () => {
 
 			expect(saveSourceMock).not.toHaveBeenCalled();
 			expect(saveIdentityMock).not.toHaveBeenCalled();
+		});
+
+		it("publishes rotated bootstrap sources on kick and clears pendingBootstrapSync", async () => {
+			const [rotated, ordinary] = createTestSources(2, { dirty: true });
+			const sourcesState = structuredClone(sourcesStateOf([rotated, ordinary]));
+			sourcesState.docs.entities[rotated.id].pendingBootstrapSync = true;
+			const { store } = makeListenerStore({
+				specs: [publisherSpec],
+				sources: sourcesState,
+				loadIdentity: true,
+			});
+
+			await settle();
+
+			expect(saveSourceMock).toHaveBeenCalledTimes(1);
+			expect(publishedSource().source_id).toBe(rotated.id);
+			expect(sourceEntry(store, rotated.id).dirty).toBe(false);
+			expect(sourceEntry(store, rotated.id).pendingBootstrapSync).toBeUndefined();
+			expect(sourceEntry(store, ordinary.id).dirty).toBe(true);
+		});
+
+		it("skips kick publish if an already-rotated remote backup cleans the source before debounce elapses", async () => {
+			const [rotated] = createTestSources(1, { dirty: true });
+			const sourcesState = structuredClone(sourcesStateOf([rotated]));
+			sourcesState.docs.entities[rotated.id].pendingBootstrapSync = true;
+			const { store } = makeListenerStore({
+				specs: [publisherSpec],
+				sources: sourcesState,
+				loadIdentity: true,
+			});
+
+			await flush();
+			store.dispatch(sourcesActions.applyRemoteSource({
+				sourceId: rotated.id,
+				remote: rotated.doc,
+			}));
+			await settle();
+
+			expect(saveSourceMock).not.toHaveBeenCalled();
+			expect(sourceEntry(store, rotated.id).dirty).toBe(false);
+			expect(sourceEntry(store, rotated.id).pendingBootstrapSync).toBeUndefined();
 		});
 	});
 
@@ -308,6 +349,96 @@ describe("publisher", () => {
 
 			expect(saveSourceMock).toHaveBeenCalledTimes(1);
 			expect(publishedSource().deleted.value).toBe(true);
+			expect(sourceEntry(store, source.id)).toBeUndefined();
+		});
+
+		it("serializes writes per source and coalesces edits arriving while a write is in flight", async () => {
+			const [source] = createTestSources(1, { dirty: false });
+			const store = openPublisherStore({ sources: [source] });
+
+			const firstWrite = createDeferred<number>();
+			saveSourceMock.mockReturnValueOnce(firstWrite);
+
+			updateLabel(store, source, "first");
+			await vi.advanceTimersByTimeAsync(DEBOUNCE_MS);
+			expect(saveSourceMock).toHaveBeenCalledTimes(1);
+
+			// Multiple edits arrive while first write is in flight; even after DEBOUNCE_MS,
+			// no concurrent second write starts until the first write completes.
+			updateLabel(store, source, "second");
+			updateLabel(store, source, "third");
+			await vi.advanceTimersByTimeAsync(DEBOUNCE_MS * 2);
+			expect(saveSourceMock).toHaveBeenCalledTimes(1);
+
+			firstWrite.resolve(20);
+			await flush();
+
+			expect(sourceEntry(store, source.id).dirty).toBe(true);
+			expect(sourceEntry(store, source.id).base?.label.value).toBe("first");
+			expect(sourceEntry(store, source.id).draft.label.value).toBe("third");
+
+			await settle();
+
+			expect(saveSourceMock).toHaveBeenCalledTimes(2);
+			expect(JSON.parse(saveSourceMock.mock.calls[1][1] as string).label.value).toBe("third");
+			expect(sourceEntry(store, source.id).dirty).toBe(false);
+		});
+
+		it("drains both an in-flight write and a queued follow-up on flush", async () => {
+			const [source] = createTestSources(1, { dirty: false });
+			const store = openPublisherStore({ sources: [source] });
+
+			const firstWrite = createDeferred<number>();
+			saveSourceMock.mockReturnValueOnce(firstWrite);
+
+			updateLabel(store, source, "first");
+			await vi.advanceTimersByTimeAsync(DEBOUNCE_MS);
+			expect(saveSourceMock).toHaveBeenCalledTimes(1);
+
+			updateLabel(store, source, "second");
+			const flushed = createDeferred<void>();
+			let resolved = false;
+			flushed.then(() => { resolved = true; });
+			store.dispatch(publisherFlushRequested({ deferred: flushed }));
+			await flush();
+			expect(resolved).toBe(false);
+
+			firstWrite.resolve(20);
+			await flushed;
+
+			expect(resolved).toBe(true);
+			expect(saveSourceMock).toHaveBeenCalledTimes(2);
+			expect(JSON.parse(saveSourceMock.mock.calls[1][1] as string).label.value).toBe("second");
+			expect(sourceEntry(store, source.id).dirty).toBe(false);
+		});
+
+		it("does not purge a deleted source when an earlier non-deleted write acks", async () => {
+			const [source] = createTestSources(1, { dirty: false });
+			const store = openPublisherStore({ sources: [source] });
+
+			const firstWrite = createDeferred<number>();
+			saveSourceMock.mockReturnValueOnce(firstWrite);
+
+			updateLabel(store, source, "before-delete");
+			await vi.advanceTimersByTimeAsync(DEBOUNCE_MS);
+			expect(saveSourceMock).toHaveBeenCalledTimes(1);
+
+			store.dispatch(sourcesActions.markDeleted({
+				sourceId: source.id,
+				by: TEST_CLOCK_BY,
+			}));
+			await flush();
+
+			firstWrite.resolve(20);
+			await flush();
+
+			expect(sourceEntry(store, source.id)).toBeDefined();
+			expect(sourceEntry(store, source.id).dirty).toBe(true);
+
+			await settle();
+
+			expect(saveSourceMock).toHaveBeenCalledTimes(2);
+			expect(JSON.parse(saveSourceMock.mock.calls[1][1] as string).deleted.value).toBe(true);
 			expect(sourceEntry(store, source.id)).toBeUndefined();
 		});
 	});

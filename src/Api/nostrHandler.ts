@@ -986,10 +986,15 @@ export const newNip78Event = (data: string, pubkey: string, dTag = appTag) => {
 	}
 }
 
-export const newSourceDocEvent = (data: string, pubkey: string, dTag = appTag) => {
+export const newSourceDocEvent = (
+	data: string,
+	pubkey: string,
+	dTag = appTag,
+	createdAt = Math.floor(Date.now() / 1000),
+) => {
 	return {
 		content: data,
-		created_at: Math.floor(Date.now() / 1000),
+		created_at: createdAt,
 		kind: 30079,
 		tags: [["d", dTag]],
 		pubkey
