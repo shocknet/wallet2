@@ -154,10 +154,42 @@ describe("swap helpers", () => {
 			refund_at_unix: 1_700_000_180,
 			refund_address: "bc1qrefund",
 			refund_tx_id: "refund-tx-2",
+			refund_confirmations: 0,
 		}, 900_000);
 		expect(broadcastPendingExpired.isRefunded).toBe(true);
+		expect(broadcastPendingExpired.isRefundConfirmed).toBe(false);
+		expect(broadcastPendingExpired.isRefundConfirmationsUnknown).toBe(false);
 		expect(broadcastPendingExpired.isRefundPrepared).toBe(false);
 		expect(broadcastPendingExpired.isRefundable).toBe(false);
-		expect(broadcastPendingExpired.status).toBe("refunded");
+		expect(broadcastPendingExpired.status).toBe("refund_pending");
+
+		const broadcastUnknownConfirmations = classifySubmarineSwap({
+			quote: baseSubmarineQuote({ tx_id: "lockup-2b", paid_at_unix: 1_700_000_000, expires_at_block_height: 899_999 }),
+			refund_at_unix: 1_700_000_180,
+			refund_address: "bc1qrefund",
+			refund_tx_id: "refund-tx-2b",
+		}, 900_000);
+		expect(broadcastUnknownConfirmations.isRefunded).toBe(true);
+		expect(broadcastUnknownConfirmations.isRefundConfirmed).toBe(false);
+		expect(broadcastUnknownConfirmations.isRefundConfirmationsUnknown).toBe(true);
+		expect(broadcastUnknownConfirmations.isRefundPrepared).toBe(false);
+		expect(broadcastUnknownConfirmations.isRefundable).toBe(false);
+		expect(broadcastUnknownConfirmations.status).toBe("refund_unknown");
+
+		const confirmedRefund = classifySubmarineSwap({
+			quote: baseSubmarineQuote({ tx_id: "lockup-3", paid_at_unix: 1_700_000_000, expires_at_block_height: 899_999 }),
+			completed_at_unix: 1_700_000_060,
+			failure_reason: "invoice.failedToPay",
+			refund_at_unix: 1_700_000_180,
+			refund_address: "bc1qrefund",
+			refund_tx_id: "refund-tx-3",
+			refund_confirmations: 42,
+		}, 900_000);
+		expect(confirmedRefund.isRefunded).toBe(true);
+		expect(confirmedRefund.isRefundConfirmed).toBe(true);
+		expect(confirmedRefund.isRefundConfirmationsUnknown).toBe(false);
+		expect(confirmedRefund.isRefundPrepared).toBe(false);
+		expect(confirmedRefund.isRefundable).toBe(false);
+		expect(confirmedRefund.status).toBe("refunded");
 	});
 });

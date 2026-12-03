@@ -59,6 +59,8 @@ export type SubmarineSwapStatus =
 	| "completed"
 	| "failed"
 	| "failed_expired"
+	| "refund_pending"
+	| "refund_unknown"
 	| "refunded";
 
 export interface ClassifiedSubmarineSwap {
@@ -67,6 +69,8 @@ export interface ClassifiedSubmarineSwap {
 	isRefundable: boolean;
 	isExpired: boolean;
 	isRefunded: boolean;
+	isRefundConfirmed: boolean;
+	isRefundConfirmationsUnknown: boolean;
 	isRefundPrepared: boolean;
 }
 
@@ -75,19 +79,25 @@ export function classifySubmarineSwap(
 	currentBlockHeight: number,
 	nowUnix = Math.floor(Date.now() / 1000),
 ): ClassifiedSubmarineSwap {
-	const { quote, completed_at_unix, failure_reason, refund_at_unix, refund_tx_id } = operation;
+	const { quote, completed_at_unix, failure_reason, refund_at_unix, refund_tx_id, refund_confirmations } = operation;
 	const isPaid = quote.tx_id !== "";
 	const isCompleted = completed_at_unix !== undefined && completed_at_unix > 0;
 	const hasFailed = failure_reason !== undefined && failure_reason !== "";
 	const isRefunded = Boolean(refund_tx_id && refund_tx_id !== "");
+	const isRefundConfirmed = isRefunded && refund_confirmations !== undefined && refund_confirmations > 0;
+	const isRefundConfirmationsUnknown = isRefunded && refund_confirmations === undefined;
 	const isRefundPrepared = !isRefunded && refund_at_unix !== undefined && refund_at_unix > 0;
 	const isExpired = isPaid
 		? currentBlockHeight >= quote.expires_at_block_height
 		: isSubmarineQuoteExpired(quote, currentBlockHeight, nowUnix);
 
 	let status: SubmarineSwapStatus;
-	if (isRefunded) {
+	if (isRefundConfirmed) {
 		status = "refunded";
+	} else if (isRefundConfirmationsUnknown) {
+		status = "refund_unknown";
+	} else if (isRefunded) {
+		status = "refund_pending";
 	} else if (isCompleted && !hasFailed) {
 		status = "completed";
 	} else if (isCompleted && hasFailed && isExpired) {
@@ -107,7 +117,16 @@ export function classifySubmarineSwap(
 		!isRefunded &&
 		((hasFailed && isCompleted) || (isExpired && !isCompleted));
 
-	return { operation, status, isRefundable, isExpired, isRefunded, isRefundPrepared };
+	return {
+		operation,
+		status,
+		isRefundable,
+		isExpired,
+		isRefunded,
+		isRefundConfirmed,
+		isRefundConfirmationsUnknown,
+		isRefundPrepared,
+	};
 }
 
 export interface CategorizedTxSwaps {

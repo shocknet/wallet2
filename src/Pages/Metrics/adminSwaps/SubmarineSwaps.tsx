@@ -33,7 +33,9 @@ function getStatusLabel(status: SubmarineSwapStatus): string {
 		case 'completed': return 'Completed';
 		case 'failed': return 'Failed (Refundable)';
 		case 'failed_expired': return 'Failed & Expired (Refundable)';
-		case 'refunded': return 'Refund Broadcast (Awaiting Confirmation)';
+		case 'refund_pending': return 'Refund Broadcast (Awaiting Confirmation)';
+		case 'refund_unknown': return 'Refund Broadcast (Confirmation Unavailable)';
+		case 'refunded': return 'Refunded';
 	}
 }
 
@@ -45,7 +47,9 @@ function getStatusColor(status: SubmarineSwapStatus): string {
 		case 'completed': return 'success';
 		case 'failed': return 'danger';
 		case 'failed_expired': return 'warning';
-		case 'refunded': return 'primary';
+		case 'refund_pending': return 'primary';
+		case 'refund_unknown': return 'medium';
+		case 'refunded': return 'success';
 	}
 }
 
@@ -57,7 +61,9 @@ function getStatusIcon(status: SubmarineSwapStatus) {
 		case 'completed': return checkmarkCircle;
 		case 'failed': return closeCircle;
 		case 'failed_expired': return alertCircle;
-		case 'refunded': return timeOutline;
+		case 'refund_pending': return timeOutline;
+		case 'refund_unknown': return timeOutline;
+		case 'refunded': return checkmarkCircle;
 	}
 }
 
@@ -141,8 +147,8 @@ function SwapCard({
 	doSwap,
 	busy,
 }: SwapCardProps) {
-	const { operation, status, isRefundable, isExpired, isRefunded, isRefundPrepared } = swap;
-	const { quote, completed_at_unix, failure_reason, refund_at_unix, refund_tx_id, refund_address } = operation;
+	const { operation, status, isRefundable, isExpired, isRefunded, isRefundConfirmed, isRefundConfirmationsUnknown, isRefundPrepared } = swap;
+	const { quote, completed_at_unix, failure_reason, refund_at_unix, refund_tx_id, refund_address, refund_confirmations } = operation;
 	const isPaying = payingOp === quote.swap_operation_id;
 	const isRefunding = refundingOp === quote.swap_operation_id;
 	const invoiceExpiresAt = status === 'unpaid_quote' ? bolt11ExpiresAtUnix(quote.invoice) : undefined;
@@ -269,8 +275,12 @@ function SwapCard({
 					)}
 					{isRefunded && (
 						<div style={{ marginTop: '8px', padding: '8px', borderRadius: '4px', background: 'var(--ion-color-light)' }}>
-							<IonBadge color="primary" style={{ marginBottom: '4px' }}>
-								Refund broadcast, awaiting confirmation
+							<IonBadge color={isRefundConfirmed ? "success" : isRefundConfirmationsUnknown ? "medium" : "primary"} style={{ marginBottom: '4px' }}>
+								{isRefundConfirmed
+									? `Refund Confirmed (${refund_confirmations} ${refund_confirmations === 1 ? 'conf' : 'confs'})`
+									: isRefundConfirmationsUnknown
+										? 'Confirmation unavailable'
+										: 'Refund broadcast, awaiting confirmation'}
 							</IonBadge>
 							{refund_at_unix !== undefined && refund_at_unix > 0 && (
 								<div style={{ fontSize: '0.75rem', color: 'var(--ion-color-medium)' }}>
@@ -545,6 +555,8 @@ export default function SubmarineSwaps() {
 			completed: [],
 			failed: [],
 			failed_expired: [],
+			refund_pending: [],
+			refund_unknown: [],
 			refunded: [],
 		};
 
@@ -789,7 +801,9 @@ export default function SubmarineSwaps() {
 						},
 						{ title: "Unpaid Quotes", items: groupedSwaps.unpaid_quote },
 						{ title: "Paid - Pending Completion", items: groupedSwaps.paid_pending },
-						{ title: "Refund Broadcast (Awaiting Confirmation)", items: groupedSwaps.refunded },
+						{ title: "Refund Broadcast (Awaiting Confirmation)", items: groupedSwaps.refund_pending },
+						{ title: "Refund Broadcast (Confirmation Unavailable)", items: groupedSwaps.refund_unknown },
+						{ title: "Refunded Swaps", items: groupedSwaps.refunded },
 						{ title: "Completed Swaps", items: groupedSwaps.completed },
 					].map(section => section.items.length > 0 && (
 						<div key={section.title}>
