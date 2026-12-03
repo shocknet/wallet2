@@ -10,6 +10,7 @@ export interface SourceDocEntity {
 	draft: SourceDocV0;
 	lastPublishedAt?: number;
 	dirty: boolean;
+	pendingBootstrapSync?: boolean;
 }
 
 export const docsAdapter = createEntityAdapter<SourceDocEntity, string>({

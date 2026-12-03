@@ -13,6 +13,8 @@ import { HistoryCursor, SourceOperation, SourceOptimsticOperation } from "./hist
 import { Satoshi } from "@/lib/types/units";
 import { createMigrate, } from "redux-persist";
 import { createEncryptedScopedStorage } from "@/storage/encryptedScopedStorage";
+import { migratePersistedBootstrapSources, rotateBootstrapSource } from "./bootstrapRotation";
+import { isDeprecatedBootstrapKey } from "@/lib/bootstrapRotation";
 
 
 
@@ -30,6 +32,7 @@ const mergeSourceDoc = (b: SourceDocV0, r: SourceDocV0) => {
 function equalSourceDoc(a?: SourceDocV0, b?: SourceDocV0): boolean {
 	if (!a || !b) return false;
 
+	if (a.lpk !== b.lpk) return false;
 	if (!eqLww(a.label, b.label)) return false;
 	if (!eqLww(a.deleted, b.deleted)) return false;
 
@@ -70,7 +73,7 @@ export const sourcesSlice = createSlice({
 	reducers: {
 		/** --------- DOCS --------- */
 		_createDraftDoc(state, a: PayloadAction<{ sourceId: string, draft: SourceDocV0 }>) {
-			const d = a.payload.draft;
+			const d = rotateBootstrapSource(a.payload.draft);
 			if (state.docs.entities[d.source_id]) return;
 			docsAdapter.addOne(state.docs, {
 				draft: d,
@@ -148,20 +151,27 @@ export const sourcesSlice = createSlice({
 		},
 
 		applyRemoteSource(state, a: PayloadAction<{ sourceId: string, remote: SourceDocV0 }>) {
-			const r = a.payload.remote;
+			const r = rotateBootstrapSource(a.payload.remote);
+			const remoteRotated = r.lpk !== a.payload.remote.lpk;
 			const e = state.docs.entities[r.source_id];
 
 			if (!e) {
 				if (r.deleted.value) return;
 
-				docsAdapter.addOne(state.docs, { base: r, draft: r, dirty: false });
+				docsAdapter.addOne(state.docs, {
+					base: r,
+					draft: r,
+					dirty: remoteRotated,
+					...(remoteRotated ? { pendingBootstrapSync: true } : {}),
+				});
 
 				metadataAdapter.upsertOne(state.metadata, getIntialMetadataEntry(r.source_id, r.lpk));
 
 				return;
 			}
 
-			const b = e.base, d = e.draft;
+			const b = e.base ? rotateBootstrapSource(e.base) : undefined;
+			const d = rotateBootstrapSource(e.draft);
 
 			const basePrime = !b ? r : mergeSourceDoc(b, r);
 
@@ -178,19 +188,31 @@ export const sourcesSlice = createSlice({
 				return;
 			}
 
-
-
+			const needsSync = remoteRotated || !equalSourceDoc(basePrime, draftPrime);
 			e.base = basePrime;
 			e.draft = draftPrime;
-			e.dirty = !equalSourceDoc(basePrime, draftPrime);
+			e.dirty = needsSync;
+			if (remoteRotated) {
+				e.pendingBootstrapSync = true;
+			} else if (!needsSync) {
+				delete e.pendingBootstrapSync;
+			}
+
+			const metadata = state.metadata.entities[r.source_id];
+			if (metadata && metadata.lpk !== draftPrime.lpk) {
+				metadata.lpk = draftPrime.lpk;
+			}
 		},
 
-		ackPublished(state, a: PayloadAction<{ sourceId: string; when?: number }>) {
+		ackPublished(state, a: PayloadAction<{ sourceId: string; published?: SourceDocV0; when?: number }>) {
 			const e = state.docs.entities[a.payload.sourceId];
 			if (!e) return;
 
+			const acked = a.payload.published ?? e.draft;
+			const sentCurrentDraft = equalSourceDoc(acked, e.draft);
+
 			// If we published a tombstone and it dominates locally, purge now
-			if (e.draft.deleted.value && deletionWins(e.draft)) {
+			if (acked.deleted.value && deletionWins(acked) && sentCurrentDraft) {
 				const sourceId = a.payload.sourceId
 				const idx = state.history.bySource[sourceId]
 				if (idx) {
@@ -201,8 +223,11 @@ export const sourcesSlice = createSlice({
 				docsAdapter.removeOne(state.docs, sourceId)
 				return
 			}
-			e.base = e.draft;
-			e.dirty = false;
+			e.base = e.base ? { ...mergeSourceDoc(e.base, acked), lpk: acked.lpk } : acked;
+			e.dirty = !sentCurrentDraft;
+			if (sentCurrentDraft) {
+				delete e.pendingBootstrapSync;
+			}
 			e.lastPublishedAt = a.payload.when ?? Date.now();
 		},
 
@@ -232,9 +257,15 @@ export const sourcesSlice = createSlice({
 			const { balance, maxWithdrawable, ndebit, noffer, nmanage, topicId } = a.payload;
 			m.balance = balance;
 			m.maxWithdrable = maxWithdrawable;
-			m.ndebit = ndebit;
-			m.noffer = noffer;
-			m.nmanage = nmanage;
+			if (isDeprecatedBootstrapKey(m.lpk)) {
+				delete m.ndebit;
+				delete m.noffer;
+				delete m.nmanage;
+			} else {
+				m.ndebit = ndebit;
+				m.noffer = noffer;
+				m.nmanage = nmanage;
+			}
 			m.topicId = topicId;
 		},
 		/** --------- OPERATIONS HISTORY --------- */
@@ -412,6 +443,9 @@ const migrations = {
 	}
 }
 const persistKey = "__sources";
+// Check on every load so a later build can supply a replacement for the same schema.
+// @ts-expect-error redux-persist typing issue
+const migrateSources = createMigrate(migrations);
 
 
 
@@ -426,8 +460,11 @@ export const sourcesModule = defineScopedModule({
 			{
 				version: 4,
 				storage: createEncryptedScopedStorage({ scopeId, sliceName: sourcesSlice.name, dataKey, storage }),
-				// @ts-expect-error redux-persist typing issue
-				migrate: createMigrate(migrations)
+				migrate: async (state, version) => {
+					const migrated = await migrateSources(state, version);
+					if (migrated) migratePersistedBootstrapSources(migrated as unknown as SourcesState);
+					return migrated;
+				}
 			}
 		)
 });

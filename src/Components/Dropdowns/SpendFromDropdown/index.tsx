@@ -20,7 +20,6 @@ function SpendFromRow({
   onSelect?: (sourceId: string) => void;
 }) {
   const source = useLiveSourceView(sourceId);
-  const [sourcePub] = source.sourceId.split("-");
 
   return (
     <div
@@ -28,7 +27,7 @@ function SpendFromRow({
       className="spend_from_item"
     >
       <div className="spend_from_item_left">
-        <div className="spend_from_item_icon">{icon(sourcePub)}</div>
+        <div className="spend_from_item_icon">{icon(source.lpk)}</div>
         <div className="spend_from_item_input">
           <div style={onSelect ? undefined : { width: "130px" }}>{sourceDisplayName(source)}</div>
         </div>

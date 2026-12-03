@@ -9,6 +9,7 @@ import logger from "./helpers/logger";
 import { SubCloser, SubscribeManyParams } from "nostr-tools/lib/types/abstract-pool";
 import { NofferData, NofferResponse, SendNofferRequest } from "@shocknet/clink-sdk";
 import { normalizeWsUrl } from "@/lib/url";
+import { isDeprecatedBootstrapKey } from "@/lib/bootstrapRotation";
 import { acceptHotModule, persistHotData, readHotData } from "./hotSingleton";
 import {
 	BeaconData,
@@ -866,6 +867,7 @@ export class RelaySession {
 	private async onIncomingEvent(e: Event) {
 		// Beacon
 		if (e.kind === 30078) {
+			if (isDeprecatedBootstrapKey(e.pubkey)) return;
 			const data = parseBeaconContent(e.content);
 			if (data && !this.seenBeacons.has(e.id)) {
 				this.seenBeacons.add(e.id);
@@ -956,6 +958,9 @@ function parseBeaconContent(content: string): BeaconData | null {
 
 const BEACON_GET_MAX_WAIT = 8_000;
 export const fetchBeaconDiscovery = async (pubkey: string, relays: string[]): Promise<BeaconDiscoveryResult> => {
+	if (isDeprecatedBootstrapKey(pubkey)) {
+		return null
+	}
 	const event = await getNip78Event(pubkey, relays, pubServiceTag, BEACON_GET_MAX_WAIT)
 	if (!event) {
 		return null
@@ -981,10 +986,15 @@ export const newNip78Event = (data: string, pubkey: string, dTag = appTag) => {
 	}
 }
 
-export const newSourceDocEvent = (data: string, pubkey: string, dTag = appTag) => {
+export const newSourceDocEvent = (
+	data: string,
+	pubkey: string,
+	dTag = appTag,
+	createdAt = Math.floor(Date.now() / 1000),
+) => {
 	return {
 		content: data,
-		created_at: Math.floor(Date.now() / 1000),
+		created_at: createdAt,
 		kind: 30079,
 		tags: [["d", dTag]],
 		pubkey

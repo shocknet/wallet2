@@ -5,6 +5,7 @@ import type { Satoshi } from "@/lib/types/units";
 import type { SourceDocV0 } from "./schema";
 import type { SourceMetadata } from "./metadata/types";
 import { selectFavoriteSourceId } from "@/State/scoped/backups/identity/slice";
+import { isDeprecatedBootstrapKey } from "@/lib/bootstrapRotation";
 import type { RootState } from "@/State/store/store";
 import { beaconRelayNodeKey } from "@/State/scoped/beacons/state";
 import { beaconRelayNodesSelectors } from "@/State/scoped/beacons/slice";
@@ -91,29 +92,32 @@ const createSourceView = (
 	m: SourceMetadata,
 	relays: string[],
 	beacon: SourceBeaconJoin,
-): SourceView => ({
-	sourceId: d.source_id,
-	label: d.label.value,
-	relays,
-	lpk: d.lpk,
-	topicId: m.topicId,
-	keys: d.keys,
-	balanceSats: m.balance,
-	maxWithdrawableSats: m.maxWithdrable,
-	isNDebitDiscoverable: d.is_ndebit_discoverable.value,
-	ndebit: m.ndebit,
-	noffer: m.noffer,
-	nmanage: m.nmanage,
-	vanityName: m.vanityName,
-	bridgeUrl: d.bridgeUrl.value,
-	beaconStale: beacon.health,
-	beaconLastSeenAtMs: beacon.lastSeenAtMs,
-	beaconName: beacon.name,
-	beaconAvatarUrl: beacon.avatarUrl,
-	beaconFees: beacon.fees,
-	beaconNextRelay: beacon.nextRelay,
-	adminToken: d.admin_token.value,
-});
+): SourceView => {
+	const deprecated = isDeprecatedBootstrapKey(d.lpk) || isDeprecatedBootstrapKey(m.lpk);
+	return {
+		sourceId: d.source_id,
+		label: d.label.value,
+		relays,
+		lpk: d.lpk,
+		topicId: m.topicId,
+		keys: d.keys,
+		balanceSats: m.balance,
+		maxWithdrawableSats: m.maxWithdrable,
+		isNDebitDiscoverable: d.is_ndebit_discoverable.value,
+		ndebit: deprecated ? undefined : m.ndebit,
+		noffer: deprecated ? undefined : m.noffer,
+		nmanage: deprecated ? undefined : m.nmanage,
+		vanityName: m.vanityName,
+		bridgeUrl: d.bridgeUrl.value,
+		beaconStale: beacon.health,
+		beaconLastSeenAtMs: beacon.lastSeenAtMs,
+		beaconName: beacon.name,
+		beaconAvatarUrl: beacon.avatarUrl,
+		beaconFees: beacon.fees,
+		beaconNextRelay: beacon.nextRelay,
+		adminToken: d.admin_token.value,
+	};
+};
 
 
 
