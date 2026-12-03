@@ -4,6 +4,7 @@ import { identityActions } from "@/State/scoped/backups/identity/slice"
 import { SourceDocV0, SourceType } from "./schema"
 import { LwwFlag, newflag, newLww } from "../../../sync/lww"
 import { getDeviceId, NOSTR_PUB_DESTINATION, NOSTR_RELAYS } from "@/constants"
+import { isDeprecatedBootstrapKey } from "@/lib/bootstrapRotation"
 import { generateNewKeyPair } from "@/Api/helpers"
 import { readLiveSourceViewsByLpk } from "./selectors"
 import { getNostrClient } from "@/Api/nostr"
@@ -37,6 +38,12 @@ function requireRelays(relays: string[]) {
 
 
 
+function assertCurrentPubKey(lpk: string) {
+	if (isDeprecatedBootstrapKey(lpk)) {
+		throw new Error("This Pub key is deprecated. Ask the operator for a current connection.");
+	}
+}
+
 export const addSource = ({
 	lpk,
 	relays,
@@ -46,6 +53,7 @@ export const addSource = ({
 	adminToken,
 	vanityName,
 }: AddSourceArgs): AppThunk<void> => (dispatch) => {
+	assertCurrentPubKey(lpk);
 	requireRelays(relays);
 	const deviceId = getDeviceId();
 	const sourceId = `${lpk}-${keys.publicKey}`;
@@ -112,6 +120,7 @@ export const joinNodeWithInvite = ({
 	label,
 	bridgeUrl,
 }: NprofileConnection & { inviteToken: string }): AppThunk<Promise<void>> => async (dispatch) => {
+	assertCurrentPubKey(lpk);
 	const keys = generateNewKeyPair();
 	const client = await getNostrClient({ pubkey: lpk, relays }, keys);
 	const res = await client.UseInviteLink({ invite_token: inviteToken });
@@ -129,6 +138,7 @@ export const linkExistingAccount = ({
 	label,
 	bridgeUrl,
 }: NprofileConnection & { token: string; lnAddress: string }): AppThunk<Promise<void>> => async (dispatch) => {
+	assertCurrentPubKey(lpk);
 	const keys = generateNewKeyPair();
 	const client = await getNostrClient({ pubkey: lpk, relays }, keys);
 	const res = await client.LinkNPubThroughToken({ token });
@@ -153,6 +163,7 @@ export const connectAsAdmin = ({
 	label,
 	bridgeUrl,
 }: NprofileConnection & { adminEnrollToken: string }): AppThunk<Promise<void>> => async (dispatch, getState) => {
+	assertCurrentPubKey(lpk);
 	const deviceId = getDeviceId();
 	const sameLpk = readLiveSourceViewsByLpk(getState(), lpk);
 	const existingAdmin = sameLpk.find((s) => !!s.adminToken);
@@ -196,6 +207,9 @@ export const connectAsAdmin = ({
 }
 
 export const addBootstrapSource = (): AppThunk<Promise<void>> => async (dispatch) => {
+	if (isDeprecatedBootstrapKey(NOSTR_PUB_DESTINATION)) {
+		throw new Error("The configured bootstrap Pub is deprecated.");
+	}
 	await dispatch(addSource({
 		lpk: NOSTR_PUB_DESTINATION,
 		relays: NOSTR_RELAYS,

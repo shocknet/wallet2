@@ -13,6 +13,8 @@ import { HistoryCursor, SourceOperation, SourceOptimsticOperation } from "./hist
 import { Satoshi } from "@/lib/types/units";
 import { createMigrate, } from "redux-persist";
 import { createEncryptedScopedStorage } from "@/storage/encryptedScopedStorage";
+import { migratePersistedBootstrapSources, rotateBootstrapSource } from "./bootstrapRotation";
+import { isDeprecatedBootstrapKey } from "@/lib/bootstrapRotation";
 
 
 
@@ -70,7 +72,7 @@ export const sourcesSlice = createSlice({
 	reducers: {
 		/** --------- DOCS --------- */
 		_createDraftDoc(state, a: PayloadAction<{ sourceId: string, draft: SourceDocV0 }>) {
-			const d = a.payload.draft;
+			const d = rotateBootstrapSource(a.payload.draft);
 			if (state.docs.entities[d.source_id]) return;
 			docsAdapter.addOne(state.docs, {
 				draft: d,
@@ -148,7 +150,7 @@ export const sourcesSlice = createSlice({
 		},
 
 		applyRemoteSource(state, a: PayloadAction<{ sourceId: string, remote: SourceDocV0 }>) {
-			const r = a.payload.remote;
+			const r = rotateBootstrapSource(a.payload.remote);
 			const e = state.docs.entities[r.source_id];
 
 			if (!e) {
@@ -232,9 +234,15 @@ export const sourcesSlice = createSlice({
 			const { balance, maxWithdrawable, ndebit, noffer, nmanage, topicId } = a.payload;
 			m.balance = balance;
 			m.maxWithdrable = maxWithdrawable;
-			m.ndebit = ndebit;
-			m.noffer = noffer;
-			m.nmanage = nmanage;
+			if (isDeprecatedBootstrapKey(m.lpk)) {
+				delete m.ndebit;
+				delete m.noffer;
+				delete m.nmanage;
+			} else {
+				m.ndebit = ndebit;
+				m.noffer = noffer;
+				m.nmanage = nmanage;
+			}
 			m.topicId = topicId;
 		},
 		/** --------- OPERATIONS HISTORY --------- */
@@ -412,6 +420,9 @@ const migrations = {
 	}
 }
 const persistKey = "__sources";
+// Check on every load so a later build can supply a replacement for the same schema.
+// @ts-expect-error redux-persist typing issue
+const migrateSources = createMigrate(migrations);
 
 
 
@@ -426,8 +437,11 @@ export const sourcesModule = defineScopedModule({
 			{
 				version: 4,
 				storage: createEncryptedScopedStorage({ scopeId, sliceName: sourcesSlice.name, dataKey, storage }),
-				// @ts-expect-error redux-persist typing issue
-				migrate: createMigrate(migrations)
+				migrate: async (state, version) => {
+					const migrated = await migrateSources(state, version);
+					if (migrated) migratePersistedBootstrapSources(migrated as unknown as SourcesState);
+					return migrated;
+				}
 			}
 		)
 });

@@ -4,6 +4,7 @@ import { isValidMSats, msatsToSats } from "../units";
 import { LnurlPayMetadataArray, LnurlPayServiceResponse, LnurlServiceResponse, LnurlWithdrawServiceResponse } from "../types/lnurl";
 import { OfferPointer } from "@shocknet/clink-sdk";
 import { decodeNoffer } from "../decodeNoffer";
+import { isDeprecatedBootstrapKey } from "../bootstrapRotation";
 
 
 const TAG_PAY_REQUEST = "payRequest";
@@ -103,13 +104,30 @@ function parsePayRequest(data: Record<string, unknown>, url: string): LnurlPaySe
 	if (description === undefined) return null; // text/plain is mandatory by the spec
 
 
-	// noffer
+	// noffer & deprecated Pub key check
+	if (typeof data.nostrPubkey === "string" && isDeprecatedBootstrapKey(data.nostrPubkey)) {
+		throw new Error("This Lightning Address uses a deprecated Pub key. Ask the recipient for an updated address.");
+	}
+	if (typeof data.clink_offer === "string") {
+		let clinkOffer: OfferPointer | undefined;
+		try {
+			clinkOffer = decodeNoffer(data.clink_offer);
+		} catch {
+			/* ignore parse error */
+		}
+		if (clinkOffer && isDeprecatedBootstrapKey(clinkOffer.pubkey)) {
+			throw new Error("This Lightning Address uses a deprecated Pub key. Ask the recipient for an updated address.");
+		}
+	}
 	let nofferPointer: OfferPointer | undefined;
 	if (data.nip69 && typeof data.nip69 === "string") {
 		try {
 			nofferPointer = decodeNoffer(data.nip69)
 		} catch {
 			/* ignore parse error */
+		}
+		if (nofferPointer && isDeprecatedBootstrapKey(nofferPointer.pubkey)) {
+			throw new Error("This Lightning Address uses a deprecated Pub key. Ask the recipient for an updated address.");
 		}
 	}
 
