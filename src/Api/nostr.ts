@@ -435,7 +435,8 @@ export class NostrClient {
 			if (cb.type !== "single") continue;
 
 
-			if (cb.safe) {
+			// Metrics can still be running on Pub after the phone disconnects.
+			if (cb.safe && cb.message.rpcName !== "GetAppsMetrics") {
 				cb.paused = true;
 				clearTimeout(cb.timeout);
 			}
