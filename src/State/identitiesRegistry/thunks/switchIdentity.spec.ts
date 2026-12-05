@@ -4,6 +4,7 @@ import { generateSecretKey, getPublicKey } from "nostr-tools";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { addIdentityLifecycle } from "@/State/listeners/lifecycle/lifecycle";
 import { identityModule } from "@/State/scoped/backups/identity/slice";
+import { sourcesModule } from "@/State/scoped/backups/sources/slice";
 import { type AppScopedReducerContext } from "@/State/scope/createScopedReducer";
 import type { ScopedRuntimeIdentity } from "@/shell/types";
 import { createStore } from "@/State/store/createStore";
@@ -11,19 +12,13 @@ import type { AppThunkDispatch } from "@/State/store/store";
 import { memoryStorage } from "@tests/support/memoryStorage";
 import { generateAndWrapDataKey } from "../helpers/datakey";
 import { getLocalKeysIdentityApi } from "../helpers/identityNostrApi";
-import { identityDocDtag } from "../helpers/processDocs";
 import { identitiesRegistryActions, identitiesRegistrySlice, selectActiveIdentity } from "../slice";
-import { IdentityType, type IdentityKeys } from "../types";
+import { IdentityType, type IdentityKeys, type PendingSourceDoc } from "../types";
 import { switchIdentity } from "./switchIdentity";
 
 const mocks = vi.hoisted(() => ({
 	resetClientsCluster: vi.fn(async () => undefined),
 	clearSanctumIdentitySdk: vi.fn((_pubkey: string) => undefined),
-	getNip78Event: vi.fn(async (
-		_pubkey: string,
-		_relays: string[],
-		_dTag?: string,
-	): Promise<{ content: string } | null> => null),
 }));
 
 vi.mock("@/State/store/store", () => ({
@@ -33,15 +28,6 @@ vi.mock("@/State/store/store", () => ({
 vi.mock("@/Api/nostr", () => ({
 	resetClientsCluster: () => mocks.resetClientsCluster(),
 }));
-
-vi.mock("@/Api/nostrHandler", async (importOriginal) => {
-	const actual = await importOriginal<typeof import("@/Api/nostrHandler")>();
-	return {
-		...actual,
-		getNip78Event: (pubkey: string, relayUrls: string[], dTag?: string) =>
-			mocks.getNip78Event(pubkey, relayUrls, dTag),
-	};
-});
 
 vi.mock("../helpers/sanctumIdentitySdkManager", () => ({
 	clearSanctumIdentitySdk: (pubkey: string) => mocks.clearSanctumIdentitySdk(pubkey),
@@ -91,12 +77,16 @@ function createWallet(identities: LocalIdentity[]) {
 		createScopedReducer: (context: AppScopedReducerContext) => ({
 			reducer: combineReducers({
 				identity: identityModule.createReducer(context),
+				sources: sourcesModule.createReducer(context),
 				runtimeIdentity: (
 					state: ScopedRuntimeIdentity = context.runtimeIdentity,
 					_action: Action,
 				) => state,
 			}),
-			persistKeys: [identityModule.persistKey(context.scopeId)],
+			persistKeys: [
+				identityModule.persistKey(context.scopeId),
+				sourcesModule.persistKey(context.scopeId),
+			],
 		}),
 		storage: memoryStorage(),
 		prependMiddleware: [listenerMiddleware.middleware],
@@ -119,6 +109,7 @@ function createWallet(identities: LocalIdentity[]) {
 		active: () => selectActiveIdentity(store.getState() as never),
 		session: () => store.getState().scoped?.runtimeIdentity,
 		draft: () => store.getState().scoped?.identity.draft,
+		source: (sourceId: string) => store.getState().scoped?.sources.docs.entities[sourceId]?.draft,
 	};
 }
 
@@ -132,7 +123,6 @@ beforeAll(async () => {
 
 beforeEach(() => {
 	vi.clearAllMocks();
-	mocks.getNip78Event.mockResolvedValue(null);
 });
 
 describe("switchIdentity", () => {
@@ -206,39 +196,19 @@ describe("switchIdentity", () => {
 		expect(wallet.draft()?.identity_pubkey).toBe(bob.runtime.pubkey);
 	});
 
-	it("writes a local identity doc when the remote doc is missing", async () => {
-		const wallet = createWallet([alice]);
+	it("applies pending source docs and clears them", async () => {
+		const doc = { source_id: "source-1", lpk: "aa" } as PendingSourceDoc;
+		const pendingAlice: LocalIdentity = {
+			...alice,
+			registry: { ...alice.registry, pendingSourceDocs: [doc] },
+		};
+		const wallet = createWallet([pendingAlice]);
 
-		await wallet.switchTo(alice);
-
-		expect(wallet.draft()?.identity_pubkey).toBe(alice.runtime.pubkey);
-		expect(mocks.getNip78Event).toHaveBeenCalledWith(alice.runtime.pubkey, alice.runtime.relays, identityDocDtag);
-	});
-
-	it("writes a local identity doc when a remote identity doc exists", async () => {
-		const api = await getLocalKeysIdentityApi(
-			{ publicKey: alice.runtime.pubkey, privateKey: alice.runtime.privateKey },
-			alice.runtime.relays,
-		);
-		const content = await api.encrypt(alice.runtime.pubkey, "{\"doc\":true}");
-		mocks.getNip78Event.mockImplementation(async (_pubkey, _relayUrls, dTag) => (
-			dTag === identityDocDtag ? { content } : null
-		));
-		const wallet = createWallet([alice]);
-
-		await wallet.switchTo(alice);
-
-		expect(mocks.getNip78Event).toHaveBeenCalledTimes(1);
-		expect(wallet.draft()?.identity_pubkey).toBe(alice.runtime.pubkey);
-	});
-
-	it("writes a local identity doc when the relay lookup fails", async () => {
-		mocks.getNip78Event.mockRejectedValue(new Error("relay down"));
-		const wallet = createWallet([alice]);
-
-		await wallet.switchTo(alice);
+		await wallet.switchTo(pendingAlice);
 
 		expect(wallet.draft()?.identity_pubkey).toBe(alice.runtime.pubkey);
+		expect(wallet.source("source-1")?.source_id).toBe("source-1");
+		expect(wallet.registry().entities[alice.runtime.pubkey]?.pendingSourceDocs).toBeUndefined();
 	});
 });
 

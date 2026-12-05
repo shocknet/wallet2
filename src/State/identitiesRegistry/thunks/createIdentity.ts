@@ -1,5 +1,9 @@
-import { SANCTUM_URL } from "@/constants";
 import dLogger from "@/Api/helpers/debugLog";
+import { SANCTUM_URL } from "@/constants";
+import {
+	fetchLegacyRemoteSources,
+	migrateToDocs,
+} from "@/shell/migrations/deviceToIdentities";
 import type { ScopedRuntimeIdentity } from "@/shell/types";
 import type { AppThunk, RootState } from "@/State/store/store";
 import { hexToBytes } from "@noble/hashes/utils";
@@ -12,14 +16,17 @@ import {
 	getIdentityNostrApi,
 	getLocalKeysIdentityApi,
 	getNostrExtensionIdentityApi,
+	type IdentityNostrApi,
 } from "../helpers/identityNostrApi";
+import { fetchNip78Event } from "../helpers/nostr";
 import {
 	toLocalPrivateKeyStorage,
 	toWrappedDataKeyStorage,
 } from "../helpers/platformSecretStorage";
+import { identityDocDtag } from "../helpers/processDocs";
 import { writeSanctumTokens } from "../helpers/sanctumTokensStore";
 import { identitiesRegistryActions } from "../slice";
-import { IdentityType, type Identity } from "../types";
+import { IdentityType, type Identity, type PendingSourceDoc } from "../types";
 
 export type CreateIdentityInput =
 	| { type: IdentityType.LOCAL_KEY; privkey: string; label: string; relays: string[]; userPassword?: string }
@@ -28,6 +35,7 @@ export type CreateIdentityInput =
 
 export const createIdentity = (
 	input: CreateIdentityInput,
+	localDocs: PendingSourceDoc[] = [],
 ): AppThunk<Promise<ScopedRuntimeIdentity>> => {
 	return async (dispatch, getState) => {
 		const unlockedAtMs = Date.now();
@@ -42,13 +50,27 @@ export const createIdentity = (
 			throw new Error("This identity already exists.");
 		}
 
-		await getIdentityNostrApi(runtime);
+		const api = await getIdentityNostrApi(runtime);
+		try {
+			const remoteDocs = await resolveLegacyBackupSources(api);
+			identity.pendingSourceDocs = [...localDocs, ...remoteDocs];
+		} catch (error) {
+			log.error("legacy-source-lookup-failed", { error });
+			throw error;
+		}
 
 		dispatch(identitiesRegistryActions._createNewIdentity({ identity }));
 		dispatch(appStateActions.setAppBootstrapped());
 		return runtime;
 	};
 };
+
+async function resolveLegacyBackupSources(api: IdentityNostrApi): Promise<PendingSourceDoc[]> {
+	const identityDoc = await fetchNip78Event(api, identityDocDtag);
+	if (identityDoc) return [];
+
+	return migrateToDocs(await fetchLegacyRemoteSources(api, undefined));
+}
 
 async function buildIdentity(
 	input: CreateIdentityInput,

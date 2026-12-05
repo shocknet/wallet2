@@ -12,7 +12,7 @@ import { getIntialState, type SourcesState } from "@/State/scoped/backups/source
 import type { IdentityState } from "@/State/scoped/backups/identity/slice";
 import type { RootState, AppDispatch } from "@/State/store/store";
 import usdToBTCReducer from "@/State/Slices/usdToBTCSlice";
-import prefsSlice from "@/State/Slices/prefsSlice";
+import { prefsSlice } from "@/State/Slices/prefsSlice";
 import addressbookSlice from "@/State/Slices/addressbookSlice";
 import notificationSlice from "@/State/Slices/notificationSlice";
 import generatedAssets from "@/State/Slices/generatedAssets";
@@ -46,7 +46,7 @@ export function makeTestStore(opts: MakeTestStoreOpts = {}) {
 	const store = configureStore({
 		reducer: {
 			usdToBTC: usdToBTCReducer,
-			prefs: prefsSlice,
+			prefs: prefsSlice.reducer,
 			addressbook: addressbookSlice,
 			notify: notificationSlice,
 			subscriptions: subscriptionsSlice,
