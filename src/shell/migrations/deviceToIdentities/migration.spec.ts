@@ -284,7 +284,10 @@ describe("runDeviceToIdentitiesMigration", () => {
 
 		await expect(dispatch(runDeviceToIdentitiesMigration())).resolves.toMatchObject({
 			ok: false,
-			failure: { title: "Nostr extension not available" },
+			failure: {
+				title: "Nostr extension not found",
+				message: "This wallet was backing up through a Nostr browser extension, and that extension is not available now.",
+			},
 		});
 		expect(localStorage.getItem("backupState")).not.toBeNull();
 		expect(registered()).toEqual([]);
@@ -298,8 +301,8 @@ describe("runDeviceToIdentitiesMigration", () => {
 		await expect(dispatch(runDeviceToIdentitiesMigration())).resolves.toMatchObject({
 			ok: false,
 			failure: {
-				title: "Nostr extension not set up",
-				message: "Extension returned no valid Nostr public key.",
+				title: "Nostr extension account unavailable",
+				message: "This wallet was backing up through a Nostr browser extension, and that extension did not return an account.",
 			},
 		});
 		expect(registered()).toEqual([]);
