@@ -36,15 +36,16 @@ export async function upgradeLegacySanctumAccessToken(
 		if (isAxiosError(error) && !error.response) {
 			throw new DeviceToIdentitiesMigrationError(
 				"Could not reach Sanctum",
-				"Could not reach Sanctum to upgrade your access token.",
-				"Check your connection and try again.",
+				"This wallet was backing up through Sanctum, and Sanctum could not be reached to upgrade that access.",
+				"Check your connection and try again. Continue with local sources keeps the sources stored on this device and leaves that backup subscription behind.",
 			);
 		}
 
 		const message = error instanceof Error ? error.message : String(error);
 		throw new DeviceToIdentitiesMigrationError(
 			"Could not upgrade Sanctum access",
-			message,
+			"This wallet was backing up through Sanctum, and that access could not be upgraded.",
+			`${message} Continue with local sources keeps the sources stored on this device and leaves that backup subscription behind.`,
 		);
 	}
 }

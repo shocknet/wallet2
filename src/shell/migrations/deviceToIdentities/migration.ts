@@ -177,25 +177,28 @@ async function createMigratedIdentity(
 		const message = error instanceof Error ? error.message : String(error);
 		throw new DeviceToIdentitiesMigrationError(
 			"Could not create identity",
+			"The profile for these sources could not be created. The sources stored on this device are still here.",
 			message,
 		);
 	}
 }
 
+const keepLocalSourcesDetail = "Continue with local sources keeps the sources stored on this device and leaves that backup subscription behind.";
+
 async function verifyExtension(): Promise<void> {
 	const ext = await getExtentionsWithRetries();
 	if (!ext) {
 		throw new DeviceToIdentitiesMigrationError(
-			"Nostr extension not available",
-			"No Nostr browser extension was detected. Install one and try again.",
-			"Install a Nostr browser extension that supports NIP-04 or NIP-44, then try again.",
+			"Nostr extension not found",
+			"This wallet was backing up through a Nostr browser extension, and that extension is not available now.",
+			`Open the extension you used before, or install it again, then try again. ${keepLocalSourcesDetail}`,
 		);
 	}
 	if (!ext.nip44 && !ext.nip04) {
 		throw new DeviceToIdentitiesMigrationError(
-			"Nostr extension not available",
-			"This Nostr extension does not support the encryption features required by Shockwallet.",
-			"Install a Nostr browser extension that supports NIP-04 or NIP-44, then try again.",
+			"Nostr extension cannot encrypt",
+			"This wallet was backing up through a Nostr browser extension, and the extension that is installed cannot encrypt those backups.",
+			`Use an extension that supports NIP-44 or NIP-04, then try again. ${keepLocalSourcesDetail}`,
 		);
 	}
 
@@ -204,16 +207,16 @@ async function verifyExtension(): Promise<void> {
 		pubkey = await ext.getPublicKey();
 	} catch {
 		throw new DeviceToIdentitiesMigrationError(
-			"Nostr extension not set up",
-			"A Nostr extension is installed but has no account set up yet. Create or import a key in the extension and try again.",
-			"Open your Nostr extension and create or import a keypair, then try again.",
+			"Nostr extension account unavailable",
+			"This wallet was backing up through a Nostr browser extension, and that extension has no account unlocked.",
+			`Unlock the account you used before, then try again. ${keepLocalSourcesDetail}`,
 		);
 	}
 	if (!HexKeySchema.safeParse(pubkey).success) {
 		throw new DeviceToIdentitiesMigrationError(
-			"Nostr extension not set up",
-			"Extension returned no valid Nostr public key.",
-			"Open your Nostr extension and create or import a keypair, then try again.",
+			"Nostr extension account unavailable",
+			"This wallet was backing up through a Nostr browser extension, and that extension did not return an account.",
+			`Unlock the account you used before, then try again. ${keepLocalSourcesDetail}`,
 		);
 	}
 }
