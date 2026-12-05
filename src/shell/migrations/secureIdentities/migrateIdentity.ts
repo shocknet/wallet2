@@ -23,8 +23,10 @@ import {
 	type IdentityKeys,
 	type IdentitySanctum,
 } from "@/State/identitiesRegistry/types";
-import { DeviceToIdentitiesMigrationError } from "../deviceToIdentities/errors";
-import { upgradeLegacySanctumAccessToken } from "../deviceToIdentities/sanctumUpgrade";
+import {
+	DeviceToIdentitiesMigrationError,
+	upgradeLegacySanctumAccessToken,
+} from "../deviceToIdentities";
 import { SecureIdentitiesMigrationError } from "./errors";
 import type { IdentityV0 } from "./identityV0";
 import {
@@ -142,12 +144,9 @@ async function migrateSanctumV0(
 		tokensData = await upgradeLegacySanctumAccessToken(identity.accessToken);
 	} catch (error) {
 		if (error instanceof DeviceToIdentitiesMigrationError) {
-			const code =
-				error.code === "sanctum-upgrade-network-failed"
-					? "sanctum-upgrade-network-failed"
-					: error.code === "sanctum-token-missing"
-						? "sanctum-token-missing"
-						: "sanctum-upgrade-failed";
+			const code = error.title === "Could not reach Sanctum"
+				? "sanctum-upgrade-network-failed"
+				: "sanctum-upgrade-failed";
 			throw new SecureIdentitiesMigrationError(
 				code,
 				error.message,

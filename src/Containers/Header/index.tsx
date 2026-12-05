@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useMemo, useState } from "react";
+import React, { useEffect, useLayoutEffect, useState } from "react";
 import { useLocation } from 'react-router-dom';
 import { useIonRouter, isPlatform, IonMenuButton } from "@ionic/react";
 
@@ -10,23 +10,7 @@ import SWText from "../../Assets/Images/wallet_new_text.png";
 import { useLightningPubLogo, LIGHTNING_PUB_WORDMARK_HEIGHT } from "@/Assets/Images/lightning-pub";
 import { MenuList } from "../../Components/Modals/MenuList";
 import { useSelector } from "../../State/store/store";
-import { Modal } from "../../Components/Modals/Modal";
 
-let logs: string[] = []
-const saveLog = (...args: any[]) => {
-	const line = args.map(m => {
-		if (typeof m === 'object') {
-			try {
-				return JSON.stringify(m)
-			} catch (e) {
-				return "[object]"
-			}
-		} else {
-			return m
-		}
-	}).join(" ")
-	logs.push(line)
-}
 export const Header = () => {
 	const location = useLocation();
 	const router = useIonRouter();
@@ -39,50 +23,12 @@ export const Header = () => {
 	const [badge, setBadge] = useState(false);
 	const [logoClickCounter, setLogoClickCounter] = useState(0);
 	const notifications = useSelector(({ notify }) => notify);
-	const debugMode = useSelector(({ prefs }) => prefs.debugMode);
-
-	const { isShown, toggle } = UseModal();
-	const { isShown: isDebugShown, toggle: toggleDebugShown } = UseModal();
 
 	const getNotifyBadge = () => {
 		if (notifications && notifications.notifications.length) {
 			setBadge(notifications.notifications[notifications.notifications.length - 1].date > notifications.checkTime)
 		}
 	}
-	useEffect(() => {
-		if (!debugMode) {
-			logs = []
-			return
-		}
-		const { log, warn, error } = console
-		const newConsole = {
-			log: (...args: any[]) => {
-				saveLog(...args)
-				log(...args)
-			},
-			warn: (...args: any[]) => {
-				saveLog(...args)
-				warn(...args)
-			},
-			error: (...args: any[]) => {
-				saveLog(...args)
-				error(...args)
-			},
-		}
-		console.log = newConsole.log
-		console.warn = newConsole.warn
-		console.error = newConsole.error
-	}, [debugMode])
-
-	const debugLines = useMemo(() => {
-		if (!isDebugShown) {
-			return <></>
-		}
-		const lines = logs.map((log, i) => <p key={i}>{log}</p>)
-		return <>{lines}</>
-
-	}, [isDebugShown])
-
 	useEffect(() => {
 		getNotifyBadge();
 	}, [notifications])
@@ -177,7 +123,6 @@ export const Header = () => {
 					)
 				)
 			)}
-			<Modal isShown={isDebugShown} headerText="debug" hide={() => toggleDebugShown()} modalContent={debugLines} />
 		</div>
 	)
 }
@@ -195,50 +140,14 @@ export const PubHeader = () => {
 	const [badge, setBadge] = useState(false);
 	const [logoClickCounter, setLogoClickCounter] = useState(0);
 	const notifications = useSelector(({ notify }) => notify);
-	const debugMode = useSelector(({ prefs }) => prefs.debugMode);
 
 	const { isShown, toggle } = UseModal();
-	const { isShown: isDebugShown, toggle: toggleDebugShown } = UseModal();
 
 	const getNotifyBadge = () => {
 		if (notifications && notifications.notifications.length) {
 			setBadge(notifications.notifications[notifications.notifications.length - 1].date > notifications.checkTime)
 		}
 	}
-	useEffect(() => {
-		if (!debugMode) {
-			logs = []
-			return
-		}
-		const { log, warn, error } = console
-		const newConsole = {
-			log: (...args: any[]) => {
-				saveLog(...args)
-				log(...args)
-			},
-			warn: (...args: any[]) => {
-				saveLog(...args)
-				warn(...args)
-			},
-			error: (...args: any[]) => {
-				saveLog(...args)
-				error(...args)
-			},
-		}
-		console.log = newConsole.log
-		console.warn = newConsole.warn
-		console.error = newConsole.error
-	}, [debugMode])
-
-	const debugLines = useMemo(() => {
-		if (!isDebugShown) {
-			return <></>
-		}
-		const lines = logs.map((log, i) => <p key={i}>{log}</p>)
-		return <>{lines}</>
-
-	}, [isDebugShown])
-
 	useEffect(() => {
 		getNotifyBadge();
 	}, [notifications])
@@ -333,12 +242,8 @@ export const PubHeader = () => {
           <div className="Header_modal_content_item_text">Buy Bitcoin</div>
         </div> */}
 				<div className="Header_modal_content_item" onClick={() => {
-					if (debugMode) {
-						toggleDebugShown()
-					} else {
-						window.open('https://docs.shock.network/', '_blank');
-						toggle();
-					}
+					window.open('https://docs.shock.network/', '_blank');
+					toggle();
 				}}>
 					<div className="Header_modal_content_item_img" onClick={() => {
 						window.location.href = 'https://docs.shock.network/';
@@ -363,7 +268,6 @@ export const PubHeader = () => {
 				{Icons.pubNavMenu()}
 			</button>
 			<MenuList isShown={isShown} hide={toggle} modalContent={content} headerText="Add Source" />
-			<Modal isShown={isDebugShown} headerText="debug" hide={() => toggleDebugShown()} modalContent={debugLines} />
 		</div>
 	)
 }

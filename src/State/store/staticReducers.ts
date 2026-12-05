@@ -1,5 +1,5 @@
 import usdToBTCReducer from '../Slices/usdToBTCSlice';
-import prefsSlice from '../Slices/prefsSlice';
+import { createPrefsReducer } from '../Slices/prefsSlice';
 import addressbookSlice from '../Slices/addressbookSlice';
 import notificationSlice from '../Slices/notificationSlice';
 import generatedAssets from '../Slices/generatedAssets';
@@ -21,7 +21,7 @@ export interface LazyLoadedSlices { }
 export function createRootReducer(storage: Storage) {
 	return {
 		usdToBTC: usdToBTCReducer,
-		prefs: prefsSlice,
+		prefs: createPrefsReducer(storage),
 		addressbook: addressbookSlice,
 		notify: notificationSlice,
 		subscriptions: subscriptionsSlice,

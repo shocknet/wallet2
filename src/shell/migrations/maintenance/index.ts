@@ -1,6 +1,7 @@
 import dLogger from "@/Api/helpers/debugLog";
+import { clearLegacyDeviceStorage } from "@/shell/migrations/deviceToIdentities";
 import { isLegacyBeaconsStorageKey } from "@/State/scoped/beacons/slice";
-import type { AppThunk } from "@/State/store/store";
+import { persistor, type AppThunk } from "@/State/store/store";
 import IonicStorageAdapter from "@/storage/redux-persist-ionic-storage-adapter";
 
 const obsoleteScopedPersistStorageKeys = [
@@ -15,8 +16,14 @@ async function removeObsoleteScopedPersist(): Promise<void> {
 	await Promise.all(stale.map((key) => IonicStorageAdapter.removeItem(key)));
 }
 
+async function removeLegacyDeviceStorage(): Promise<void> {
+	await persistor.flush().catch(() => { });
+	clearLegacyDeviceStorage();
+}
+
 const maintenanceTasks = [
 	{ name: "obsolete-scoped-persist", run: removeObsoleteScopedPersist },
+	{ name: "legacy-device-storage", run: removeLegacyDeviceStorage },
 ];
 
 export const runMaintenanceMigration = (): AppThunk<Promise<void>> => async () => {

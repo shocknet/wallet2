@@ -6,13 +6,13 @@ import {
 	IdentityType,
 } from "../State/identitiesRegistry/types";
 import { createIdentity, switchIdentity, type CreateIdentityInput } from "../State/identitiesRegistry/thunks";
+import type { PendingSourceDoc } from "../State/identitiesRegistry/types";
 import { selectIdentities } from "../State/identitiesRegistry/slice";
 import { clearSanctumReauthRequired } from "../State/identitiesRegistry/identitySyncThunks";
 import { shellActions } from "./slice";
 import { runShellMigrations } from "./migrations";
 import {
-	continueFreshAfterDeviceToIdentitiesFailure,
-	drainPendingDeviceToIdentitiesLocalSources,
+	clearLegacyBackupState,
 	type DeviceToIdentitiesMigrationFailure,
 } from "./migrations/deviceToIdentities";
 import {
@@ -56,10 +56,6 @@ export const startShell =
 		dispatch(continueAfterMigrationSuccess());
 	};
 
-export const retryShellMigration =
-	(): AppThunk<Promise<void>> => async (dispatch) => {
-		await dispatch(startShell());
-	};
 
 export const repairDeviceToIdentitiesMigration =
 	(
@@ -67,13 +63,11 @@ export const repairDeviceToIdentitiesMigration =
 		action: DeviceToIdentitiesRepairAction,
 	): AppThunk<Promise<void>> =>
 		async (dispatch) => {
-			if (action === "continue-fresh") {
-				await continueFreshAfterDeviceToIdentitiesFailure();
-				dispatch(continueAfterMigrationSuccess());
-				return;
+			if (action === "continue-with-local-sources") {
+				clearLegacyBackupState();
 			}
 
-			await dispatch(retryShellMigration());
+			await dispatch(startShell());
 		};
 
 export const repairSecureIdentitiesMigration =
@@ -84,11 +78,9 @@ export const repairSecureIdentitiesMigration =
 		async (dispatch) => {
 			if (action === "continue-fresh") {
 				await continueFreshAfterSecureIdentitiesFailure(failure);
-				await dispatch(startShell());
-				return;
 			}
 
-			await dispatch(retryShellMigration());
+			await dispatch(startShell());
 		};
 
 const continueAfterMigrationSuccess =
@@ -183,8 +175,9 @@ export const cancelIdentityUnlock = (): AppThunk<void> => (dispatch, getState) =
 
 export const createAndRequestIdentityLoad = (
 	input: CreateIdentityInput,
+	localDocs: PendingSourceDoc[] = [],
 ): AppThunk<Promise<void>> => async (dispatch) => {
-	const runtimeIdentity = await dispatch(createIdentity(input));
+	const runtimeIdentity = await dispatch(createIdentity(input, localDocs));
 	await dispatch(completeShellIdentityLoad(runtimeIdentity));
 };
 
@@ -220,12 +213,6 @@ export const completeShellIdentityLoad = (
 			dispatch(shellActions.pushIntentCleared());
 		}
 		return;
-	}
-
-	try {
-		await dispatch(drainPendingDeviceToIdentitiesLocalSources());
-	} catch (error) {
-		log.error("drain-pending-local-sources-failed", { error });
 	}
 
 	dispatch(materializePushIntent());

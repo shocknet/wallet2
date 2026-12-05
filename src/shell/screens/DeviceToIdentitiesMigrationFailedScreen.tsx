@@ -1,13 +1,12 @@
 import { useState } from "react";
 import { useAppDispatch } from "@/State/store/hooks";
 import { repairDeviceToIdentitiesMigration } from "../coordinator";
-import type { DeviceToIdentitiesMigrationFailure } from "../migrations/deviceToIdentities/errors";
-import type { DeviceToIdentitiesRepairAction } from "../types";
 import {
-	deviceToIdentitiesFailureDetail,
-	deviceToIdentitiesFailureTitle,
 	deviceToIdentitiesRepairLabel,
-} from "../migrations/deviceToIdentities/failures";
+	legacyBackupSelectsSanctumOrExtension,
+	type DeviceToIdentitiesMigrationFailure,
+	type DeviceToIdentitiesRepairAction,
+} from "../migrations/deviceToIdentities";
 import { ShellFailureLayout } from "./ShellFailureLayout";
 
 export function DeviceToIdentitiesMigrationFailedScreen({
@@ -35,12 +34,16 @@ export function DeviceToIdentitiesMigrationFailedScreen({
 		}
 	}
 
+	const repairActions: DeviceToIdentitiesRepairAction[] = legacyBackupSelectsSanctumOrExtension()
+		? ["retry", "continue-with-local-sources"]
+		: ["retry"];
+
 	return (
 		<ShellFailureLayout
-			title={deviceToIdentitiesFailureTitle(failure)}
+			title={failure.title}
 			message={failure.message}
-			detail={deviceToIdentitiesFailureDetail(failure)}
-			actions={failure.repairActions.map((action) => ({
+			detail={failure.detail}
+			actions={repairActions.map((action) => ({
 				key: action,
 				label: deviceToIdentitiesRepairLabel(action),
 				primary: action === "retry",

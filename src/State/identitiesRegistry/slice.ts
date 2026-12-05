@@ -100,6 +100,11 @@ export const identitiesRegistrySlice = createSlice({
 		setLastActiveIdentityId: (state, { payload }: PayloadAction<{ pubkey: string }>) => {
 			state.lastActiveIdentityId = payload.pubkey;
 		},
+		clearPendingSourceDocs: (state, { payload }: PayloadAction<{ pubkey: string }>) => {
+			const identity = state.entities[payload.pubkey];
+			if (!identity) return;
+			delete identity.pendingSourceDocs;
+		},
 		clearLastActiveIdentityId: (state) => {
 			state.lastActiveIdentityId = null;
 		},

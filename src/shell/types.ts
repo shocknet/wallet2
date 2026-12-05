@@ -3,8 +3,10 @@ import { IdentityExtension, IdentityKeys, IdentitySanctum, type Identity } from 
 import type { DeviceToIdentitiesMigrationFailure } from "./migrations/deviceToIdentities";
 import type { SecureIdentitiesMigrationFailure } from "./migrations/secureIdentities";
 import type { AppIntent } from "@/intents/types";
-export type { DeviceToIdentitiesMigrationFailure } from "./migrations/deviceToIdentities/errors";
-export type { DeviceToIdentitiesRepairAction } from "./migrations/deviceToIdentities/errors";
+export type {
+	DeviceToIdentitiesMigrationFailure,
+	DeviceToIdentitiesRepairAction,
+} from "./migrations/deviceToIdentities";
 export type { SecureIdentitiesMigrationFailure } from "./migrations/secureIdentities/errors";
 export type { SecureIdentitiesRepairAction } from "./migrations/secureIdentities/errors";
 
