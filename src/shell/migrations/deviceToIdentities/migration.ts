@@ -18,6 +18,7 @@ import { migrateToDocs } from "./legacySources/migrateToDocs";
 import type { SourceToMigrate } from "./legacySources/types";
 import {
 	clearLegacyBackupState,
+	clearLegacyDeviceStorage,
 	getNostrPrivateKey,
 	getSanctumAccessToken,
 } from "./cleanupLegacyDeviceStorage";
@@ -43,18 +44,21 @@ const legacyBackupStateSchema = z.object({
  * If the device was subscribed to remote backups, this subscription is used to fetch legacy remote backups
  * and also act as the new identity's pubkey.
  * A later startShell sees that identity and does not create another one.
- * Leftover device storage is cleared by the maintenance migration.
+ * Legacy device storage is cleared once this migration has succeeded, including
+ * when an identity already exists. A failure leaves it in place for the retry.
  */
 export const runDeviceToIdentitiesMigration = (): AppThunk<
 	Promise<DeviceToIdentitiesMigrationResult>
 > => async (dispatch, getState) => {
 	try {
 		if (identitiesSelectors.selectTotal(getState()) > 0) {
+			clearLegacyDeviceStorage();
 			return { ok: true };
 		}
 
 		const localSources = collectLocalSources();
 		await openIdentityFor(dispatch, readBackupKind(), localSources);
+		clearLegacyDeviceStorage();
 		return { ok: true };
 	} catch (error) {
 		if (!(error instanceof DeviceToIdentitiesMigrationError)) {

@@ -152,6 +152,7 @@ describe("runDeviceToIdentitiesMigration", () => {
 
 		expect(registered()).toHaveLength(1);
 		expect(registered()[0]?.pendingSourceDocs).toHaveLength(1);
+		expect(localStorage.getItem("payTo")).toBeNull();
 	});
 
 	it("creates nothing when there are no sources and no subscription", async () => {
@@ -176,6 +177,7 @@ describe("runDeviceToIdentitiesMigration", () => {
 				keys: sourceKeys,
 			}),
 		]);
+		expect(localStorage.getItem("payTo")).toBeNull();
 	});
 
 	it("uses the device key for a source that has none", async () => {
@@ -190,6 +192,7 @@ describe("runDeviceToIdentitiesMigration", () => {
 				keys: deviceKeys,
 			}),
 		]);
+		expect(localStorage.getItem("NOSTR_PRIVATE_KEY")).toBeNull();
 	});
 
 	it("drops a keyless source when the device key is not hex", async () => {
@@ -210,7 +213,8 @@ describe("runDeviceToIdentitiesMigration", () => {
 		await expect(dispatch(runDeviceToIdentitiesMigration())).resolves.toEqual({ ok: true });
 
 		expect(registered()[0]).toMatchObject({ type: IdentityType.LOCAL_KEY });
-		expect(localStorage.getItem("backupState")).toBe("not-json");
+		expect(localStorage.getItem("backupState")).toBeNull();
+		expect(localStorage.getItem("payTo")).toBeNull();
 	});
 
 	it("falls back to a local-key identity when Sanctum has no token", async () => {
@@ -253,6 +257,8 @@ describe("runDeviceToIdentitiesMigration", () => {
 			},
 		});
 		expect(localStorage.getItem("backupState")).not.toBeNull();
+		expect(localStorage.getItem("payTo")).not.toBeNull();
+		expect(localStorage.getItem(SANCTUM_ACCESS_TOKEN_STORAGE_KEY)).toBe("legacy-token");
 		expect(registered()).toEqual([]);
 	});
 
@@ -266,7 +272,9 @@ describe("runDeviceToIdentitiesMigration", () => {
 
 		await expect(dispatch(runDeviceToIdentitiesMigration())).resolves.toEqual({ ok: true });
 
-		expect(localStorage.getItem("backupState")).not.toBeNull();
+		expect(localStorage.getItem("backupState")).toBeNull();
+		expect(localStorage.getItem("payTo")).toBeNull();
+		expect(localStorage.getItem(SANCTUM_ACCESS_TOKEN_STORAGE_KEY)).toBeNull();
 		expect(upgradeLegacySanctumAccessTokenMock).toHaveBeenCalledWith("legacy-token");
 		expect(registered()[0]).toMatchObject({
 			type: IdentityType.SANCTUM,
@@ -290,6 +298,7 @@ describe("runDeviceToIdentitiesMigration", () => {
 			},
 		});
 		expect(localStorage.getItem("backupState")).not.toBeNull();
+		expect(localStorage.getItem("payTo")).not.toBeNull();
 		expect(registered()).toEqual([]);
 	});
 
@@ -315,7 +324,8 @@ describe("runDeviceToIdentitiesMigration", () => {
 
 		await expect(dispatch(runDeviceToIdentitiesMigration())).resolves.toEqual({ ok: true });
 
-		expect(localStorage.getItem("backupState")).not.toBeNull();
+		expect(localStorage.getItem("backupState")).toBeNull();
+		expect(localStorage.getItem("payTo")).toBeNull();
 		expect(registered()[0]).toMatchObject({
 			type: IdentityType.NIP07,
 			pubkey: extensionKeys.publicKey,

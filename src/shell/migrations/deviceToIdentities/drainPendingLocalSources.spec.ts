@@ -102,7 +102,7 @@ describe("drainPendingDeviceToIdentitiesLocalSources", () => {
 		expect(doc?.draft.bridgeUrl.value).toBe("https://bridge.shock.network/");
 		expect(metadataSelectors.selectById(state, sourceId)?.vanityName).toBe("node");
 		expect(storage.has(DEVICE_TO_IDENTITIES_PENDING_LOCAL_SOURCES_KEY)).toBe(false);
-		expect(localStorage.getItem("payTo")).toBeNull();
+		expect(localStorage.getItem("payTo")).toBe("leftover");
 	});
 
 	it("does not add a source the identity already has", async () => {
