@@ -3,11 +3,7 @@ import { useAppDispatch } from "@/State/store/hooks";
 import { repairSecureIdentitiesMigration } from "../coordinator";
 import type { SecureIdentitiesMigrationFailure } from "../migrations/secureIdentities/errors";
 import type { SecureIdentitiesRepairAction } from "../types";
-import {
-	secureIdentitiesFailureDetail,
-	secureIdentitiesFailureTitle,
-	secureIdentitiesRepairLabel,
-} from "../migrations/secureIdentities/failures";
+import { secureIdentitiesRepairLabel } from "../migrations/secureIdentities/failures";
 import { ShellFailureLayout } from "./ShellFailureLayout";
 
 export function SecureIdentitiesMigrationFailedScreen({
@@ -36,9 +32,9 @@ export function SecureIdentitiesMigrationFailedScreen({
 
 	return (
 		<ShellFailureLayout
-			title={secureIdentitiesFailureTitle(failure)}
+			title={failure.title}
 			message={failure.message}
-			detail={secureIdentitiesFailureDetail(failure)}
+			detail={failure.detail}
 			meta={
 				failure.pubkey ? (
 					<p className="font-mono text-xs text-faint break-all">

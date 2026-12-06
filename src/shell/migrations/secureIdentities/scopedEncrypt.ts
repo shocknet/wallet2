@@ -25,11 +25,12 @@ export async function encryptIdentityScopedSlices(args: {
 		});
 	} catch (error) {
 		throw new SecureIdentitiesMigrationError(
-			"scoped-encrypt-failed",
+			"Could not encrypt profile data",
 			error instanceof Error
 				? error.message
 				: "Failed to encrypt identity scoped storage.",
 			args.pubkey,
+			["retry", "drop"],
 			{ cause: error },
 		);
 	}

@@ -18,7 +18,10 @@ export {
 
 export { drainPendingDeviceToIdentitiesLocalSources } from "./drainPendingLocalSources";
 
-export { upgradeLegacySanctumAccessToken } from "./sanctumUpgrade";
+export {
+	SanctumLegacyUpgradeRefusedError,
+	upgradeLegacySanctumAccessToken,
+} from "./sanctumUpgrade";
 
 export {
 	fetchLegacyRemoteSources,

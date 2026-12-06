@@ -74,7 +74,7 @@ export const repairSecureIdentitiesMigration =
 		action: SecureIdentitiesRepairAction,
 	): AppThunk<Promise<void>> =>
 		async (dispatch) => {
-			if (action === "continue-fresh") {
+			if (action === "drop") {
 				await continueFreshAfterSecureIdentitiesFailure(failure);
 			}
 
