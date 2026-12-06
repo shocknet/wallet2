@@ -271,6 +271,23 @@ describe("NostrClient single RPCs through real TransportPool", () => {
 		expect(await outcome).toMatchObject({ status: "OK" });
 	});
 
+	it("keeps the metrics timeout without republishing on foreground", async () => {
+		await ready();
+		const { id, outcome } = request("GetAppsMetrics");
+		const pub = await waitForPublishedCount(server, 1, caller.publicKey);
+		acceptPublish(server, pub);
+		await vi.waitFor(() => expect(single(id).phase).toBe("awaiting-response"));
+
+		background();
+		foreground();
+		await confirmReconnectedRpc();
+		vi.advanceTimersByTime(8_000);
+
+		expect(await outcome).toMatchObject({ status: "ERROR", reason: "Request timed out" });
+		expect(publishedFrames(server, caller.publicKey)).toHaveLength(1);
+		expect(client.clientCbs.has(id)).toBe(false);
+	});
+
 	it("reports a failed unsafe payment publish instead of silently retrying it", async () => {
 		await ready();
 		const { id, outcome } = request("PayInvoice");

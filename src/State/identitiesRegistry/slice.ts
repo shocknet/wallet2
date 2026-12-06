@@ -3,8 +3,14 @@ import {
 	EntityState,
 	createSelector,
 } from "@reduxjs/toolkit";
-import { Storage, persistReducer, type PersistMigrate, type PersistedState } from "redux-persist";
-import { readSanctumTokens, writeSanctumTokens } from "./helpers/sanctumTokensStore";
+import {
+	Storage,
+	createTransform,
+	persistReducer,
+	type PersistMigrate,
+	type PersistedState,
+} from "redux-persist";
+import { writeSanctumTokensIfNewer } from "./helpers/sanctumTokensStore";
 import { RootState } from "../store/store";
 import {
 	IdentityType,
@@ -116,9 +122,7 @@ export const identitiesRegistryPersistKey = "_identities-registry";
 // A tab still on the old build can re-save the old format after this migration ran,
 // so the old copy may be stale; overwriting a newer refresh token would end the session.
 async function keepNewerSanctumTokens(pubkey: string, legacy: TokensData) {
-	const onDisk = await readSanctumTokens(pubkey);
-	if (onDisk && onDisk.expires_at >= legacy.expires_at) return;
-	await writeSanctumTokens(pubkey, legacy);
+	await writeSanctumTokensIfNewer(pubkey, legacy);
 }
 
 async function migrateSanctumTokensToDisk(
@@ -160,6 +164,30 @@ const migrateIdentitiesRegistry: PersistMigrate = async (state, currentVersion) 
 	return migrateSanctumTokensToDisk(state as NonNullable<PersistedState> & IdentitiesState);
 };
 
+function stripReauthReasons(
+	entities: IdentitiesState["entities"],
+): IdentitiesState["entities"] {
+	const next: IdentitiesState["entities"] = {};
+	for (const [id, identity] of Object.entries(entities)) {
+		if (identity && identity.type === IdentityType.SANCTUM && "reauthReason" in identity) {
+			const { reauthReason: _reauthReason, ...rest } = identity;
+			next[id] = rest;
+		} else {
+			next[id] = identity;
+		}
+	}
+	return next;
+}
+
+export const omitSanctumReauthReasonTransform = createTransform<
+	IdentitiesState["entities"],
+	IdentitiesState["entities"]
+>(
+	(entities) => stripReauthReasons(entities),
+	(entities) => stripReauthReasons(entities),
+	{ whitelist: ["entities"] },
+);
+
 export function createIdentitiesRegistryReducer(storage: Storage) {
 	return persistReducer(
 		{
@@ -167,6 +195,7 @@ export function createIdentitiesRegistryReducer(storage: Storage) {
 			storage: storage,
 			version: 1,
 			migrate: migrateIdentitiesRegistry,
+			transforms: [omitSanctumReauthReasonTransform],
 		},
 		identitiesRegistrySlice.reducer
 	);

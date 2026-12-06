@@ -2,18 +2,25 @@
 import { type UnsignedEvent, type Event, nip44, finalizeEvent } from "nostr-tools";
 import { NostrKeyPair } from "@/Api/nostrHandler";
 import { hexToBytes } from "@noble/hashes/utils";
-import { NOSTR_RELAYS } from "@/constants";
+import { NOSTR_RELAYS, SANCTUM_URL } from "@/constants";
 import { normalizeWsUrl } from "@/lib/url";
 import { IdentityType } from "../types";
 import { getExtentionsWithRetries } from "@/lib/nip07Extension";
 import store, { type RootState } from "@/State/store/store";
-import { markSanctumReauthRequired } from "../identitySyncThunks";
+import { clearSanctumReauthRequired, markSanctumReauthRequired } from "../identitySyncThunks";
 import {
-	deleteSanctumTokens,
+	createSanctumTokenDataAdapter,
 	readSanctumTokens,
-	writeSanctumTokens,
+	type ScopedTokenDataAdapter,
 } from "./sanctumTokensStore";
-import { type SanctumApi, type TokenDataAdapter } from "sanctum-sdk";
+import {
+	createSanctumDK,
+	ErrorCode,
+	SanctumDKError,
+	type SanctumApi,
+	type TokenDataAdapter,
+	type TokensData,
+} from "sanctum-sdk";
 import {
 	clearSanctumIdentitySdk,
 	getOrCreateSanctumIdentitySdk,
@@ -108,14 +115,6 @@ export async function getLocalKeysIdentityApi(keys: NostrKeyPair, relays: string
 	return api;
 }
 
-function createSanctumTokenAdapter(pubkey: string): TokenDataAdapter {
-	return {
-		getTokenData: () => readSanctumTokens(pubkey),
-		setTokenData: (tokensData) => writeSanctumTokens(pubkey, tokensData),
-		clearTokenData: () => deleteSanctumTokens(pubkey),
-	};
-}
-
 async function verifySanctumPubkey(
 	pubkey: string,
 	tokenDataAdapter: TokenDataAdapter,
@@ -151,6 +150,126 @@ async function buildNonSanctumApi(identity: ScopedRuntimeIdentity): Promise<Iden
 }
 
 
+type SdkTokenWriteRecord = {
+	seq: number;
+	fromRefreshToken: string | null;
+	tokens: TokensData;
+};
+
+const MAX_SDK_WRITE_HISTORY = 8;
+const sanctumReauthEpoch = new Map<string, number>();
+const sdkWriteHistory = new Map<string, SdkTokenWriteRecord[]>();
+let sdkWriteSeq = 0;
+
+function getSanctumReauthEpoch(pubkey: string): number {
+	return sanctumReauthEpoch.get(pubkey) ?? 0;
+}
+
+function bumpSanctumReauthEpoch(pubkey: string): void {
+	sanctumReauthEpoch.set(pubkey, getSanctumReauthEpoch(pubkey) + 1);
+}
+
+function createTrackedSanctumTokenAdapter(pubkey: string): ScopedTokenDataAdapter {
+	const base = createSanctumTokenDataAdapter(pubkey);
+	let lastReadRefreshToken: string | null = null;
+	return {
+		lockScope: base.lockScope,
+		getTokenData: async () => {
+			const data = await base.getTokenData();
+			lastReadRefreshToken = data?.refresh_token ?? null;
+			return data;
+		},
+		setTokenData: async (tokensData) => {
+			const fromRefreshToken = lastReadRefreshToken;
+			await base.setTokenData(tokensData);
+			sdkWriteSeq += 1;
+			const history = sdkWriteHistory.get(pubkey) ?? [];
+			history.push({ seq: sdkWriteSeq, fromRefreshToken, tokens: tokensData });
+			if (history.length > MAX_SDK_WRITE_HISTORY) {
+				history.splice(0, history.length - MAX_SDK_WRITE_HISTORY);
+			}
+			sdkWriteHistory.set(pubkey, history);
+			lastReadRefreshToken = tokensData.refresh_token;
+		},
+		clearTokenData: async () => {
+			await base.clearTokenData();
+			lastReadRefreshToken = null;
+		},
+	};
+}
+
+function isSameSanctumAccount(a: TokensData | null, b: TokensData | null): boolean {
+	if (!a || !b) return false;
+	return a.identifier === b.identifier && a.account_identifier === b.account_identifier;
+}
+
+function isVerifiedSdkRotationChain(
+	pubkey: string,
+	afterSeqExclusive: number,
+	initial: TokensData | null,
+	finalTokens: TokensData,
+): boolean {
+	if (!initial || !isSameSanctumAccount(initial, finalTokens)) return false;
+	const history = sdkWriteHistory.get(pubkey);
+	if (!history) return false;
+	let expectedRefresh = initial.refresh_token;
+	for (const entry of history) {
+		if (entry.seq <= afterSeqExclusive) continue;
+		if (
+			entry.fromRefreshToken === expectedRefresh &&
+			isSameSanctumAccount(initial, entry.tokens)
+		) {
+			expectedRefresh = entry.tokens.refresh_token;
+			if (isSameSanctumGrant(entry.tokens, finalTokens)) {
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+export async function verifySanctumTokensInMemory(
+	expectedPubkey: string,
+	tokensData: TokensData,
+): Promise<TokensData> {
+	let currentTokens: TokensData | null = tokensData;
+	const sdk = createSanctumDK({
+		url: SANCTUM_URL,
+		tokenDataAdapter: {
+			getTokenData: () => currentTokens,
+			setTokenData: (next) => {
+				currentTokens = next;
+			},
+			clearTokenData: () => {
+				currentTokens = null;
+			},
+		},
+	});
+
+	try {
+		const remoteKey = await sdk.api.getPublicKey();
+		if (remoteKey !== expectedPubkey) {
+			throw new Error("Identity does not match this Sanctum profile");
+		}
+		if (!currentTokens) {
+			throw new Error("Sanctum session was cleared during verification");
+		}
+		return currentTokens;
+	} finally {
+		await sdk.destroy();
+	}
+}
+
+function isSameSanctumGrant(a: TokensData | null, b: TokensData | null): boolean {
+	if (!a || !b) return false;
+	return (
+		a.refresh_token === b.refresh_token &&
+		a.access_token === b.access_token &&
+		a.identifier === b.identifier &&
+		a.account_identifier === b.account_identifier
+	);
+}
+
 /**
  * Sanctum tokens are read and written on disk for this pubkey.
  * Create, unlock, and the ready app all use this same adapter.
@@ -162,15 +281,64 @@ export async function getIdentityNostrApi(
 		return buildNonSanctumApi(identity);
 	}
 
-	return verifySanctumPubkey(
-		identity.pubkey,
-		createSanctumTokenAdapter(identity.pubkey),
-		(reason) => {
-			store.dispatch(
-				markSanctumReauthRequired({ pubkey: identity.pubkey, reason }),
+	const onReauthRequired = (reason?: string) => {
+		bumpSanctumReauthEpoch(identity.pubkey);
+		store.dispatch(
+			markSanctumReauthRequired({ pubkey: identity.pubkey, reason }),
+		);
+	};
+
+	for (let attempt = 0; attempt < 2; attempt += 1) {
+		const epochBefore = getSanctumReauthEpoch(identity.pubkey);
+		const sdkWriteBefore = sdkWriteSeq;
+		const tokensBefore = await readSanctumTokens(identity.pubkey);
+		let api: IdentityNostrApi;
+		try {
+			api = await verifySanctumPubkey(
+				identity.pubkey,
+				createTrackedSanctumTokenAdapter(identity.pubkey),
+				onReauthRequired,
 			);
-		},
-	);
+		} catch (error) {
+			if (attempt === 0) {
+				const tokensOnError = await readSanctumTokens(identity.pubkey);
+				if (tokensOnError !== null && !isSameSanctumGrant(tokensBefore, tokensOnError)) {
+					continue;
+				}
+			}
+			throw error;
+		}
+		const tokensAfter = await readSanctumTokens(identity.pubkey);
+		if (tokensAfter === null) {
+			if (getSanctumReauthEpoch(identity.pubkey) !== epochBefore) {
+				return api;
+			}
+			throw new SanctumDKError("Not authenticated", ErrorCode.NOT_AUTHENTICATED, false);
+		}
+		const verifiedViaOwnSdkRefresh = isVerifiedSdkRotationChain(
+			identity.pubkey,
+			sdkWriteBefore,
+			tokensBefore,
+			tokensAfter,
+		);
+		if (!isSameSanctumGrant(tokensBefore, tokensAfter) && !verifiedViaOwnSdkRefresh) {
+			if (attempt === 0) {
+				continue;
+			}
+			throw new Error("Sanctum session changed during verification");
+		}
+		const registryEntry = store.getState().identitiesRegistry.entities[identity.pubkey];
+		if (
+			getSanctumReauthEpoch(identity.pubkey) === epochBefore &&
+			registryEntry?.type === IdentityType.SANCTUM &&
+			registryEntry.reauthReason
+		) {
+			store.dispatch(clearSanctumReauthRequired({ pubkey: identity.pubkey }));
+		}
+		return api;
+	}
+
+	throw new Error("Sanctum session changed during verification");
 }
 
 export async function getActiveIdentityNostrApi(getState: () => RootState): Promise<IdentityNostrApi> {

@@ -710,10 +710,12 @@ export const pubDashApi = appApi.injectEndpoints({
 		getEarningsOps: b.infiniteQuery<EarningsOpsPage, EarningsOpsArg, EarningsOpsPageParam>({
 			infiniteQueryOptions: {
 				initialPageParam: {},
-				getNextPageParam: (lastPage): EarningsOpsPageParam | undefined => {
+				refetchCachedPages: false,
+				getNextPageParam: (lastPage, _pages, _lastParam, pageParams): EarningsOpsPageParam | undefined => {
 					if (!lastPage.hasMore) return undefined;
 					const last = lastPage.operations[lastPage.operations.length - 1];
 					if (!last?.operationId || last.paidAtUnix <= 0) return undefined;
+					if (pageParams.some(({ beforeId }) => beforeId === last.operationId)) return undefined;
 					return { beforeId: last.operationId, toUnix: last.paidAtUnix };
 				},
 			},

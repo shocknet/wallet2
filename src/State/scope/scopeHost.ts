@@ -1,5 +1,5 @@
 import { createAction, type Reducer } from "@reduxjs/toolkit";
-import { PERSIST, REHYDRATE, type Persistor, type Storage } from "redux-persist";
+import { PAUSE, PERSIST, REHYDRATE, type Persistor, type Storage } from "redux-persist";
 
 
 export type ScopeSession = {
@@ -7,6 +7,16 @@ export type ScopeSession = {
 };
 
 export const scopeCommitted = createAction("@@scope/commit");
+export const scopeCleared = createAction("@@scope/clear");
+
+export type ScopeBeforeCommitControls = {
+	clearActiveScope: () => void;
+};
+
+export type ScopeMountOptions = {
+	beforeCommit?: (controls: ScopeBeforeCommitControls) => Promise<void> | void;
+	assertCommit?: () => void;
+};
 
 export type ScopedReducerBundle<R extends Reducer> = {
 	reducer: R;
@@ -58,14 +68,18 @@ export function createScopeHost<Session extends ScopeSession, R extends Reducer>
 
 	const reducer: Reducer<ScopedHostState> = (state = null, action) => {
 		if (scopeCommitted.match(action)) return pendingCommit;
+		if (scopeCleared.match(action)) return null;
 		if (!activeReducer || state === null) return state ?? null;
 		return activeReducer(state, action);
 	};
 
-	function boot(stagingReducer: R, persistKeys: readonly string[]): Promise<{ state: ScopedState; failures: ScopeRehydrateFailure[] }> {
+	function boot(
+		stagingReducer: R,
+		persistKeys: readonly string[],
+	): Promise<{ initialState: ScopedState | undefined; reports: BootReport[]; failures: ScopeRehydrateFailure[] }> {
 		const pending = new Set(persistKeys);
 		const reports: BootReport[] = [];
-		let staged: unknown;
+		let initialState: ScopedState | undefined;
 		return new Promise((resolve, reject) => {
 			const persistAction: PersistBoot = {
 				type: PERSIST,
@@ -80,63 +94,148 @@ export function createScopeHost<Session extends ScopeSession, R extends Reducer>
 					const failures = reports.flatMap((report) => (
 						report.error === undefined ? [] : [{ key: report.key, error: report.error }]
 					));
-					// An error REHYDRATE marks the slice rehydrated with empty state and
-					// writes that over the stored bytes. Apply none of them unless every
-					// slice loaded, so a failed slice cannot be saved and a sibling cannot
-					// be written on its own.
-					if (failures.length === 0) {
-						for (const report of reports) {
-							staged = stagingReducer(staged as ScopedState | undefined, {
-								type: REHYDRATE,
-								key: report.key,
-								payload: report.payload,
-								err: undefined,
-							} as never);
-						}
-					}
-					resolve({ state: staged as ScopedState, failures });
+					// Defer REHYDRATE until after commit guards pass so an aborted mount
+					// cannot schedule a Redux Persist write over newer target storage.
+					resolve({ initialState, reports, failures });
 				},
 			};
 			try {
-				staged = stagingReducer(undefined, persistAction);
+				initialState = stagingReducer(undefined, persistAction) as ScopedState | undefined;
 			} catch (error) {
 				reject(error);
 			}
 		});
 	}
 
+	function rehydrateWithoutWriteback(
+		scopedReducer: R,
+		initialState: ScopedState | undefined,
+		reports: readonly BootReport[],
+	): ScopedState {
+		// Pause persistReducer during REHYDRATE so committing staged state never
+		// schedules an automatic writeback over newer data written in the meantime.
+		let nextState = scopedReducer(initialState, { type: PAUSE } as never) as ScopedState;
+		for (const report of reports) {
+			nextState = scopedReducer(nextState, {
+				type: REHYDRATE,
+				key: report.key,
+				payload: report.payload,
+				err: undefined,
+			} as never) as ScopedState;
+		}
+		// Resume persistence so subsequent user mutations persist normally.
+		return scopedReducer(nextState, {
+			type: PERSIST,
+			register() {
+				return undefined;
+			},
+			rehydrate() {
+				return undefined;
+			},
+		} as never) as ScopedState;
+	}
+
+	async function stageScope(session: Session) {
+		const scoped = createScopedReducer({ ...session, storage });
+		const staged = await boot(scoped.reducer, scoped.persistKeys);
+		if (staged.failures.length > 0) throw new ScopeRestoreError(staged.failures);
+		return { scoped, staged };
+	}
+
 	async function mountInternal(
 		store: HostStore,
 		persistor: Persistor,
 		session: Session,
-		options?: { beforeCommit?: () => Promise<void> | void },
+		options?: ScopeMountOptions,
 	) {
 		if (session.scopeId.trim() === "") throw new Error("A scope id is required");
 		if (session.scopeId === activeScopeId) return;
 		if (activeReducer) await persistor.flush().catch(() => { });
 
-		const scoped = createScopedReducer({ ...session, storage });
-		const staged = await boot(scoped.reducer, scoped.persistKeys);
-		if (staged.failures.length > 0) throw new ScopeRestoreError(staged.failures);
+		let { scoped, staged } = await stageScope(session);
 
-		await options?.beforeCommit?.();
+		const clearActive = () => clearActiveScope(store);
+
+		let ranBeforeCommit = false;
+		if (options?.beforeCommit) {
+			await options.beforeCommit({ clearActiveScope: clearActive });
+			ranBeforeCommit = true;
+		}
+
+		let committedState: ScopedState;
+		try {
+			options?.assertCommit?.();
+			if (ranBeforeCommit) {
+				// Re-stage after teardown using Redux Persist's own read/timeout path so
+				// saves that landed during beforeCommit are loaded into memory before commit.
+				({ scoped, staged } = await stageScope(session));
+				options?.assertCommit?.();
+			}
+			committedState = rehydrateWithoutWriteback(
+				scoped.reducer,
+				staged.initialState,
+				staged.reports,
+			);
+		} catch (error) {
+			if (ranBeforeCommit) {
+				clearActive();
+			}
+			throw error;
+		}
 
 		activeReducer = scoped.reducer;
-		pendingCommit = staged.state;
+		pendingCommit = committedState as ScopedHostState;
 		activeScopeId = session.scopeId;
 		store.dispatch(scopeCommitted());
+	}
+
+	function clearActiveScope(store: HostStore) {
+		activeReducer = null;
+		pendingCommit = null;
+		activeScopeId = null;
+		store.dispatch(scopeCleared());
+	}
+
+	async function clearIfActiveInternal(
+		store: HostStore,
+		scopeId: string,
+		beforeClear?: () => Promise<boolean> | boolean,
+	): Promise<boolean> {
+		if (activeScopeId !== scopeId) return false;
+		if (beforeClear) {
+			let shouldClear: boolean;
+			try {
+				shouldClear = await beforeClear();
+			} catch (error) {
+				clearActiveScope(store);
+				throw error;
+			}
+			if (!shouldClear || activeScopeId !== scopeId) return false;
+		}
+		clearActiveScope(store);
+		return true;
 	}
 
 	function mount(
 		store: HostStore,
 		persistor: Persistor,
 		session: Session,
-		options?: { beforeCommit?: () => Promise<void> | void },
+		options?: ScopeMountOptions,
 	) {
 		const run = queue.then(() => mountInternal(store, persistor, session, options));
 		queue = run.then(() => undefined, () => undefined);
 		return run;
 	}
 
-	return { reducer, mount };
+	function clearIfActive(
+		store: HostStore,
+		scopeId: string,
+		beforeClear?: () => Promise<boolean> | boolean,
+	) {
+		const run = queue.then(() => clearIfActiveInternal(store, scopeId, beforeClear));
+		queue = run.then(() => undefined, () => undefined);
+		return run;
+	}
+
+	return { reducer, mount, clearIfActive };
 }
