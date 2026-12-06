@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { makeScopedPersistedReducer } from "./buildPersistedScopedReducer";
 import { memoryStorage, type MemoryStorage } from "@tests/support/memoryStorage";
 import { createStore } from "../store/createStore";
-import { ScopeRestoreError } from "./scopeHost";
+import { ScopeRestoreError, type ScopeMountOptions } from "./scopeHost";
 import { defineScopedModule, scopedPersistKey, scopedStorageKey, type ScopeSession, type ScopedReducerContext } from "./scopedModule";
 
 const dataKey = {} as CryptoKey;
@@ -75,7 +75,7 @@ function openScope(options?: {
 		...created,
 		mountScope: (
 			scopeId: string,
-			options?: { beforeCommit?: () => Promise<void> | void },
+			options?: ScopeMountOptions,
 		) => created.mountScope({ scopeId, dataKey }, options),
 	};
 }
@@ -309,6 +309,353 @@ describe("scope host", () => {
 		})).rejects.toThrow(/unload failed/);
 
 		expect(mountedScope(store.getState().scoped).notes.text).toBe("hello");
+	});
+
+	it("clears the departing scope and skips commit and storage writes if assertCommit throws after beforeCommit resolves", async () => {
+		const storage = memoryStorage();
+		const { store, persistor, mountScope } = openScope({ storage });
+		await mountScope("bob");
+		store.dispatch(setText("stale-bob"));
+		await persistor.flush();
+
+		await mountScope("alice");
+		store.dispatch(setText("hello"));
+		await persistor.flush();
+
+		const bobNotesKey = scopedStorageKey("notes", "bob");
+		let valid = true;
+		let beforeCommitEntered!: () => void;
+		const onBeforeCommitEntered = new Promise<void>((resolve) => {
+			beforeCommitEntered = resolve;
+		});
+		let finishBeforeCommit!: () => void;
+		const beforeCommitPromise = new Promise<void>((resolve) => {
+			finishBeforeCommit = resolve;
+		});
+
+		let beforeCommitSawValid = false;
+		const mountingBob = mountScope("bob", {
+			beforeCommit: async () => {
+				beforeCommitEntered();
+				await beforeCommitPromise;
+				beforeCommitSawValid = valid;
+			},
+			assertCommit: () => {
+				if (!valid) throw new Error("superseded");
+			},
+		});
+
+		// Wait until staging finished and beforeCommit is actively running.
+		await onBeforeCommitEntered;
+
+		// Write newer state into Bob's storage while the superseded mount is paused.
+		const newerBobPayload = JSON.stringify({
+			text: JSON.stringify("newer-bob"),
+			_persist: JSON.stringify({ version: -1, rehydrated: true }),
+		});
+		await storage.setItem(bobNotesKey, newerBobPayload);
+
+		// Resolve beforeCommit while valid is still true, then invalidate in a follow-up microtask
+		// after beforeCommit finishes and before mountInternal commits.
+		finishBeforeCommit();
+		void beforeCommitPromise.then(() => {
+			valid = false;
+		});
+
+		await expect(mountingBob).rejects.toThrow("superseded");
+		expect(beforeCommitSawValid).toBe(true);
+		expect(store.getState().scoped).toBeNull();
+
+		// Let any queued microtasks/timers settle and confirm staged REHYDRATE did not overwrite newerBobPayload.
+		await new Promise((resolve) => setTimeout(resolve, 20));
+		expect(await storage.getItem(bobNotesKey)).toBe(newerBobPayload);
+
+		// Mounting Bob afterwards loads the newer persisted state cleanly.
+		await mountScope("bob");
+		expect(mountedScope(store.getState().scoped).notes.text).toBe("newer-bob");
+	});
+
+	it("reloads saves from beforeCommit so editing an unrelated field preserves them", async () => {
+		const storage = memoryStorage();
+		const settingsSlice = createSlice({
+			name: "settings",
+			initialState: { favoriteSource: null as string | null, fiatCurrency: "USD" },
+			reducers: {
+				setFavoriteSource(state, action: PayloadAction<string | null>) {
+					state.favoriteSource = action.payload;
+				},
+				setFiatCurrency(state, action: PayloadAction<string>) {
+					state.fiatCurrency = action.payload;
+				},
+			},
+		});
+		const settingsModule = defineScopedModule({
+			persistBaseKey: "settings",
+			createReducer: ({ scopeId }) => makeScopedPersistedReducer(
+				settingsSlice.reducer,
+				"settings",
+				scopeId,
+				{ storage },
+			),
+		});
+
+		const { store, persistor, mountScope } = openScope({
+			storage,
+			createScopedReducer: (context) => ({
+				reducer: combineReducers({
+					settings: settingsModule.createReducer(context),
+				}),
+				persistKeys: [settingsModule.persistKey(context.scopeId)],
+			}),
+		});
+
+		await mountScope("bob");
+		store.dispatch(settingsSlice.actions.setFiatCurrency("USD"));
+		await persistor.flush();
+
+		await mountScope("alice");
+		store.dispatch(settingsSlice.actions.setFiatCurrency("GBP"));
+		await persistor.flush();
+
+		const bobSettingsKey = scopedStorageKey("settings", "bob");
+		let beforeCommitEntered!: () => void;
+		const onBeforeCommitEntered = new Promise<void>((resolve) => {
+			beforeCommitEntered = resolve;
+		});
+		let finishBeforeCommit!: () => void;
+		const beforeCommitPromise = new Promise<void>((resolve) => {
+			finishBeforeCommit = resolve;
+		});
+
+		const mountingBob = mountScope("bob", {
+			beforeCommit: async () => {
+				beforeCommitEntered();
+				await beforeCommitPromise;
+			},
+		});
+
+		await onBeforeCommitEntered;
+
+		// Tab A updates favoriteSource while Tab B is tearing down Alice in beforeCommit.
+		await storage.setItem(bobSettingsKey, JSON.stringify({
+			favoriteSource: JSON.stringify("src-1"),
+			fiatCurrency: JSON.stringify("USD"),
+			_persist: JSON.stringify({ version: -1, rehydrated: true }),
+		}));
+		finishBeforeCommit();
+
+		await mountingBob;
+		const mounted = store.getState().scoped as {
+			settings: { favoriteSource: string | null; fiatCurrency: string };
+		};
+		expect(mounted.settings.favoriteSource).toBe("src-1");
+
+		// Editing only fiatCurrency must preserve Tab A's favoriteSource.
+		store.dispatch(settingsSlice.actions.setFiatCurrency("EUR"));
+		await persistor.flush();
+		const persisted = JSON.parse((await storage.getItem(bobSettingsKey))!) as Record<string, string>;
+		expect(JSON.parse(persisted.favoriteSource)).toBe("src-1");
+		expect(JSON.parse(persisted.fiatCurrency)).toBe("EUR");
+	});
+
+	it("suppresses rehydration writeback when a newer save lands right after the final read", async () => {
+		const backing = memoryStorage();
+		const bobNotesKey = scopedStorageKey("notes", "bob");
+		let pauseNextRead = false;
+		let readPaused!: () => void;
+		const onReadPaused = new Promise<void>((resolve) => {
+			readPaused = resolve;
+		});
+		let releaseRead!: () => void;
+		const gateRead = new Promise<void>((resolve) => {
+			releaseRead = resolve;
+		});
+
+		const storage: MemoryStorage = {
+			...backing,
+			getItem: async (key: string) => {
+				const value = await backing.getItem(key);
+				if (pauseNextRead && key === bobNotesKey) {
+					pauseNextRead = false;
+					readPaused();
+					await gateRead;
+				}
+				return value;
+			},
+			setItem: (key: string, value: string) => backing.setItem(key, value),
+			removeItem: (key: string) => backing.removeItem(key),
+			snapshot: () => backing.snapshot(),
+		};
+
+		const { store, persistor, mountScope } = openScope({ storage });
+		await mountScope("bob");
+		store.dispatch(setText("save-0"));
+		await persistor.flush();
+
+		await mountScope("alice");
+		store.dispatch(setText("alice-note"));
+		await persistor.flush();
+
+		const mountingBob = mountScope("bob", {
+			beforeCommit: () => {
+				pauseNextRead = true;
+			},
+		});
+
+		await onReadPaused;
+		// Write save-1 after the post-beforeCommit read already captured save-0.
+		const save1 = JSON.stringify({
+			text: JSON.stringify("save-1"),
+			_persist: JSON.stringify({ version: -1, rehydrated: true }),
+		});
+		await backing.setItem(bobNotesKey, save1);
+		releaseRead();
+
+		await mountingBob;
+		await persistor.flush();
+		await delay(20);
+
+		expect(await backing.getItem(bobNotesKey)).toBe(save1);
+
+		// Subsequent edits must still persist normally.
+		store.dispatch(setText("save-2"));
+		await persistor.flush();
+		expect(JSON.parse(JSON.parse((await backing.getItem(bobNotesKey))!).text)).toBe("save-2");
+	});
+
+	it("aborts cleanly if assertCommit fails while post-beforeCommit reload is pending", async () => {
+		const backing = memoryStorage();
+		const bobNotesKey = scopedStorageKey("notes", "bob");
+		let valid = true;
+		let pauseNextRead = false;
+		let readPaused!: () => void;
+		const onReadPaused = new Promise<void>((resolve) => {
+			readPaused = resolve;
+		});
+		let releaseRead!: () => void;
+		const gateRead = new Promise<void>((resolve) => {
+			releaseRead = resolve;
+		});
+
+		const storage: MemoryStorage = {
+			...backing,
+			getItem: async (key: string) => {
+				const value = await backing.getItem(key);
+				if (pauseNextRead && key === bobNotesKey) {
+					pauseNextRead = false;
+					readPaused();
+					await gateRead;
+				}
+				return value;
+			},
+			setItem: (key: string, value: string) => backing.setItem(key, value),
+			removeItem: (key: string) => backing.removeItem(key),
+			snapshot: () => backing.snapshot(),
+		};
+
+		const { store, persistor, mountScope } = openScope({ storage });
+		await mountScope("bob");
+		store.dispatch(setText("bob-initial"));
+		await persistor.flush();
+
+		await mountScope("alice");
+		store.dispatch(setText("alice-note"));
+		await persistor.flush();
+
+		let assertCalls = 0;
+		const mountingBob = mountScope("bob", {
+			beforeCommit: () => {
+				pauseNextRead = true;
+			},
+			assertCommit: () => {
+				assertCalls += 1;
+				if (!valid) throw new Error("superseded-during-reload");
+			},
+		});
+
+		await onReadPaused;
+		expect(assertCalls).toBe(1);
+		valid = false;
+		releaseRead();
+
+		await expect(mountingBob).rejects.toThrow("superseded-during-reload");
+		expect(assertCalls).toBe(2);
+		expect(store.getState().scoped).toBeNull();
+	});
+
+	it("times out stalled initial and post-beforeCommit storage reads and releases the queue", async () => {
+		const backing = memoryStorage();
+		const stalledInitialKey = scopedStorageKey("notes", "stalled-initial");
+		const stalledReloadKey = scopedStorageKey("notes", "stalled-reload");
+		let stallReload = false;
+		const storage: MemoryStorage = {
+			...backing,
+			getItem: (key: string) => {
+				if (key === stalledInitialKey) return new Promise(() => undefined);
+				if (stallReload && key === stalledReloadKey) return new Promise(() => undefined);
+				return backing.getItem(key);
+			},
+			setItem: (key: string, value: string) => backing.setItem(key, value),
+			removeItem: (key: string) => backing.removeItem(key),
+			snapshot: () => backing.snapshot(),
+		};
+
+		const timedNotes = defineScopedModule({
+			persistBaseKey: "notes",
+			createReducer: ({ scopeId }) => makeScopedPersistedReducer(
+				notesSlice.reducer,
+				"notes",
+				scopeId,
+				{ storage, timeout: 40 },
+			),
+		});
+		const timedLabels = defineScopedModule({
+			persistBaseKey: "labels",
+			createReducer: ({ scopeId }) => makeScopedPersistedReducer(
+				labelsSlice.reducer,
+				"labels",
+				scopeId,
+				{ storage, timeout: 40 },
+			),
+		});
+
+		const { store, mountScope } = openScope({
+			storage,
+			createScopedReducer: (context) => ({
+				reducer: combineReducers({
+					notes: timedNotes.createReducer(context),
+					labels: timedLabels.createReducer(context),
+				}),
+				persistKeys: [
+					timedNotes.persistKey(context.scopeId),
+					timedLabels.persistKey(context.scopeId),
+				],
+			}),
+		});
+
+		await backing.setItem(
+			scopedStorageKey("notes", "healthy"),
+			JSON.stringify({
+				text: JSON.stringify("healthy-note"),
+				_persist: JSON.stringify({ version: -1, rehydrated: true }),
+			}),
+		);
+
+		const stalledInitial = mountScope("stalled-initial");
+		const healthyAfterInitial = mountScope("healthy");
+		await expect(stalledInitial).rejects.toBeInstanceOf(ScopeRestoreError);
+		await healthyAfterInitial;
+		expect(mountedScope(store.getState().scoped).notes.text).toBe("healthy-note");
+
+		const stalledReload = mountScope("stalled-reload", {
+			beforeCommit: () => {
+				stallReload = true;
+			},
+		});
+		const healthyAfterReload = mountScope("healthy");
+		await expect(stalledReload).rejects.toBeInstanceOf(ScopeRestoreError);
+		await healthyAfterReload;
+		expect(mountedScope(store.getState().scoped).notes.text).toBe("healthy-note");
 	});
 
 	it("rejects an empty scope id", async () => {

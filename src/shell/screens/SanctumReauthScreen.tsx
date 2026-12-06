@@ -30,19 +30,29 @@ export function SanctumReauthScreen({
 }) {
 	const dispatch = useAppDispatch();
 	const [submitting, setSubmitting] = useState(false);
+	const [submitError, setSubmitError] = useState<string | null>(null);
+	const [widgetKey, setWidgetKey] = useState(0);
 	const identity = useAppSelector((state) =>
 		selectIdentityByPubkey(state, runtimeIdentity.pubkey),
 	);
 
 	const handleTokensUpdated = useCallback(async (tokens: TokensData) => {
 		setSubmitting(true);
+		setSubmitError(null);
 
 		try {
 			await dispatch(completeSanctumReauth(tokens));
+		} catch (err) {
+			setSubmitError(
+				err instanceof Error ? err.message : "Failed to verify Sanctum session",
+			);
+			setWidgetKey((prev) => prev + 1);
 		} finally {
 			setSubmitting(false);
 		}
-	}, [dispatch])
+	}, [dispatch]);
+
+	const displayError = submitError ?? error;
 
 	return (
 		<IonPage className="ion-page-width">
@@ -90,14 +100,15 @@ export function SanctumReauthScreen({
 						</p>
 					)}
 
-					{error ? (
+					{displayError ? (
 						<IonText color="danger">
-							<p className="mb-4 text-sm text-center">{error}</p>
+							<p className="mb-4 text-sm text-center">{displayError}</p>
 						</IonText>
 					) : null}
 
 					<div className="w-full relative">
 						<SanctumAuthWidget
+							key={widgetKey}
 							onTokensUpdated={handleTokensUpdated}
 							className="w-full"
 						/>
