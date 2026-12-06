@@ -12,6 +12,7 @@ import { shellActions } from "./slice";
 import { runShellMigrations } from "./migrations";
 import {
 	clearLegacyBackupState,
+	drainPendingDeviceToIdentitiesLocalSources,
 	type DeviceToIdentitiesMigrationFailure,
 } from "./migrations/deviceToIdentities";
 import {
@@ -220,6 +221,12 @@ export const completeShellIdentityLoad = (
 			dispatch(shellActions.pushIntentCleared());
 		}
 		return;
+	}
+
+	try {
+		await dispatch(drainPendingDeviceToIdentitiesLocalSources());
+	} catch (error) {
+		log.error("drain-pending-local-sources-failed", { error });
 	}
 
 	dispatch(materializePushIntent());

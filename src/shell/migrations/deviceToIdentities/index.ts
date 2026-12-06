@@ -16,6 +16,8 @@ export {
 	clearLegacyDeviceStorage,
 } from "./cleanupLegacyDeviceStorage";
 
+export { drainPendingDeviceToIdentitiesLocalSources } from "./drainPendingLocalSources";
+
 export { upgradeLegacySanctumAccessToken } from "./sanctumUpgrade";
 
 export {
