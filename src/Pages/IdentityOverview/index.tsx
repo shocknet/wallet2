@@ -18,10 +18,10 @@ import {
 import { nip19 } from "nostr-tools";
 import { useAppDispatch, useAppSelector } from "@/State/store/hooks";
 import {
+	identitiesRegistryActions,
 	selectActiveIdentityRuntime,
 	selectIdentityByPubkey,
 } from "@/State/identitiesRegistry/slice";
-import { setIdentityRelays } from "@/State/identitiesRegistry/identitySyncThunks";
 import { IdentityType } from "@/State/identitiesRegistry/types";
 import { useSwitchProfileModal } from "@/Components/User/SwitchProfileSheet";
 import CopyMorphButton from "@/Components/CopyMorphButton";
@@ -92,7 +92,7 @@ const IdentityOverviewPage = () => {
 	const saveRelays = () => {
 		if (!runtime || runtime.type === IdentityType.SANCTUM) return;
 		dispatch(
-			setIdentityRelays({
+			identitiesRegistryActions.updateIdentityRelays({
 				pubkey: runtime.pubkey,
 				relays,
 			}),

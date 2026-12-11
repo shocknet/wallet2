@@ -57,7 +57,6 @@ export interface IdentityExtension extends IdentityBase {
 export interface IdentitySanctum extends IdentityBase {
 	type: IdentityType.SANCTUM;
 	wrappedDataKey: WrappedDataKeyStorage;
-	reauthReason?: string;
 }
 
 export type Identity = IdentityKeys | IdentityExtension | IdentitySanctum;

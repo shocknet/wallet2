@@ -6,8 +6,7 @@ import {
 	IonSpinner,
 	IonText,
 } from "@ionic/react";
-import { useCallback, useState } from "react";
-import type { TokensData } from "sanctum-sdk";
+import { useState } from "react";
 import { cloudOutline, swapHorizontalOutline } from "ionicons/icons";
 import { SanctumAuthWidget } from "@/Components/SanctumAuthWidget";
 import { ProfileCard } from "@/Components/User/ProfileCard";
@@ -31,27 +30,9 @@ export function SanctumReauthScreen({
 	const dispatch = useAppDispatch();
 	const [submitting, setSubmitting] = useState(false);
 	const [submitError, setSubmitError] = useState<string | null>(null);
-	const [widgetKey, setWidgetKey] = useState(0);
 	const identity = useAppSelector((state) =>
 		selectIdentityByPubkey(state, runtimeIdentity.pubkey),
 	);
-
-	const handleTokensUpdated = useCallback(async (tokens: TokensData) => {
-		setSubmitting(true);
-		setSubmitError(null);
-
-		try {
-			await dispatch(completeSanctumReauth(tokens));
-		} catch (err) {
-			setSubmitError(
-				err instanceof Error ? err.message : "Failed to verify Sanctum session",
-			);
-			setWidgetKey((prev) => prev + 1);
-		} finally {
-			setSubmitting(false);
-		}
-	}, [dispatch]);
-
 	const displayError = submitError ?? error;
 
 	return (
@@ -108,8 +89,13 @@ export function SanctumReauthScreen({
 
 					<div className="w-full relative">
 						<SanctumAuthWidget
-							key={widgetKey}
-							onTokensUpdated={handleTokensUpdated}
+							profilePubkey={runtimeIdentity.pubkey}
+							onBusy={setSubmitting}
+							onError={setSubmitError}
+							onSessionReady={() => {
+								setSubmitError(null);
+								return dispatch(completeSanctumReauth());
+							}}
 							className="w-full"
 						/>
 

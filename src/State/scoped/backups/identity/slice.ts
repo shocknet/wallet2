@@ -192,8 +192,7 @@ export const selectIdentityBase = (s: RootState) => selectIdentityState(s).base;
 export const selectIsIdentityDirty = (s: RootState) => !!selectIdentityState(s).dirty;
 
 
-export const selectFiatCurrency = (s: RootState) =>
-	selectIdentityState(s).draft?.fiatCurrency.value ?? "USD";
+export const selectFiatCurrency = (s: RootState) => selectIdentityState(s).draft!.fiatCurrency.value
 
 
 

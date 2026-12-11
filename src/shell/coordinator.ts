@@ -1,18 +1,12 @@
 import type {
 	AppThunk,
 } from "@/State/store/store";
-import { ErrorCode, SanctumDKError, type TokensData } from "sanctum-sdk";
+import { ErrorCode, SanctumDKError } from "sanctum-sdk";
 import {
 	IdentityType,
 } from "../State/identitiesRegistry/types";
-import {
-	createIdentity,
-	StaleIdentitySwitchError,
-	switchIdentity,
-	type CreateIdentityInput,
-} from "../State/identitiesRegistry/thunks";
+import { createIdentity, switchIdentity, type CreateIdentityInput } from "../State/identitiesRegistry/thunks";
 import { selectIdentities } from "../State/identitiesRegistry/slice";
-import { clearSanctumReauthRequired } from "../State/identitiesRegistry/identitySyncThunks";
 import { shellActions } from "./slice";
 import { runShellMigrations } from "./migrations";
 import {
@@ -35,16 +29,7 @@ import { selectIdentitySession } from "./selectors";
 import { resolveStartupIdentityTarget } from "./resolveStartupIdentity";
 import { materializePushIntent, shouldClearPushIntent } from "./pushIntent";
 import dLogger from "@/Api/helpers/debugLog";
-import {
-	getIdentityNostrApi,
-	verifySanctumTokensInMemory,
-} from "@/State/identitiesRegistry/helpers/identityNostrApi";
-import { clearSanctumIdentitySdk } from "@/State/identitiesRegistry/helpers/sanctumIdentitySdkManager";
-import {
-	isStoredSanctumTokenNewer,
-	readSanctumTokens,
-	writeSanctumTokensIf,
-} from "@/State/identitiesRegistry/helpers/sanctumTokensStore";
+import { getIdentityNostrApi } from "@/State/identitiesRegistry/helpers/identityNostrApi";
 
 
 
@@ -135,62 +120,12 @@ const continueAfterMigrationSuccess =
 		dispatch(shellActions.startupIdentityResolved());
 	};
 
-let unlockSessionSeq = 0;
-let reauthAttemptSeq = 0;
-let identityLoadSeq = 0;
-
-function isUnlockSessionCurrent(
-	session: IdentitySessionStatus,
-	pubkey: string,
-	seq: number,
-): boolean {
-	return (
-		seq === unlockSessionSeq &&
-		session.kind === "unlock-requested" &&
-		session.identityId === pubkey
-	);
-}
-
-const TERMINAL_SANCTUM_REAUTH_MESSAGES: Record<string, string> = {
-	[ErrorCode.REFRESH_TOKEN_EXPIRED]: "Your Sanctum session expired. Please sign in again.",
-	[ErrorCode.REFRESH_TOKEN_INVALID]: "Your Sanctum session is no longer valid. Please sign in again.",
-	[ErrorCode.REFRESH_TOKEN_REPLAYED]: "Your Sanctum session was invalidated. Please sign in again.",
-	[ErrorCode.GRANT_REVOKED]: "Your Sanctum access was revoked. Please sign in again.",
-	[ErrorCode.NOT_AUTHENTICATED]: "Please sign in to Sanctum to continue.",
-};
-
-function formatSanctumReauthReason(reason?: string): string {
-	if (!reason) return "Your Sanctum session expired or needs to be refreshed.";
-	return TERMINAL_SANCTUM_REAUTH_MESSAGES[reason] ?? reason;
-}
-
-function resolveTerminalSanctumAuthReason(error: unknown): string | null {
-	if (error instanceof SanctumDKError) {
-		return TERMINAL_SANCTUM_REAUTH_MESSAGES[error.code] ?? null;
-	}
-	if (
-		error instanceof Error &&
-		error.message === "Identity does not match this Sanctum profile"
-	) {
-		return error.message;
-	}
-	return null;
-}
-
-type SanctumVerificationResult =
-	| { kind: "ok" }
-	| { kind: "reauth-required"; reason: string }
-	| { kind: "load-failed"; message: string };
-
 export const proceedAfterIdentityUnlocked = (
 	runtimeIdentity: ScopedRuntimeIdentity,
-): AppThunk<Promise<void>> => async (dispatch, getState) => {
-	const seq = ++unlockSessionSeq;
-	const verification = await dispatch(verifySanctumSession(runtimeIdentity));
-
-	if (!isUnlockSessionCurrent(selectIdentitySession(getState()), runtimeIdentity.pubkey, seq)) {
-		return;
-	}
+): AppThunk<Promise<void>> => async (dispatch) => {
+	const verification = await dispatch(verifySanctumSession(
+		runtimeIdentity,
+	));
 
 	if (verification.kind === "reauth-required") {
 		if (runtimeIdentity.type !== IdentityType.SANCTUM) return;
@@ -221,17 +156,7 @@ export const requestIdentityUnlock =
 		identityId: string;
 		reason: UnlockReason;
 	}): AppThunk<void> =>
-		(dispatch, getState) => {
-			const current = selectIdentitySession(getState());
-			if (
-				current.kind === "unlock-requested" &&
-				current.identityId === input.identityId
-			) {
-				return;
-			}
-			unlockSessionSeq += 1;
-			reauthAttemptSeq += 1;
-			identityLoadSeq += 1;
+		(dispatch) => {
 			dispatch(
 				shellActions.identityUnlockRequested({
 					identityId: input.identityId,
@@ -254,9 +179,6 @@ function identityIdFromSession(session: IdentitySessionStatus): string | null {
 }
 
 export const cancelIdentityUnlock = (): AppThunk<void> => (dispatch, getState) => {
-	unlockSessionSeq += 1;
-	reauthAttemptSeq += 1;
-	identityLoadSeq += 1;
 	const state = getState();
 	const identityId = identityIdFromSession(selectIdentitySession(state));
 	dispatch(shellActions.identitySessionCleared());
@@ -280,8 +202,6 @@ export const completeShellIdentityLoad = (
 		procedure: "complete-shell-identity-load",
 		data: { pubkey: runtimeIdentity.pubkey },
 	});
-	const loadSeq = ++identityLoadSeq;
-	const isCurrentLoad = () => loadSeq === identityLoadSeq;
 
 	dispatch(
 		shellActions.identityLoadingStarted({
@@ -290,24 +210,8 @@ export const completeShellIdentityLoad = (
 	);
 
 	try {
-		await dispatch(switchIdentity(runtimeIdentity, { shouldCommit: isCurrentLoad }));
+		await dispatch(switchIdentity(runtimeIdentity));
 	} catch (error) {
-		if (error instanceof StaleIdentitySwitchError || !isCurrentLoad()) {
-			return;
-		}
-		if (runtimeIdentity.type === IdentityType.SANCTUM) {
-			const terminalReason = resolveTerminalSanctumAuthReason(error);
-			if (terminalReason) {
-				dispatch(
-					shellActions.sanctumReauthRequired({
-						runtimeIdentity,
-						reason: terminalReason,
-					}),
-				);
-				return;
-			}
-		}
-
 		const message =
 			error instanceof Error
 				? error.message
@@ -325,18 +229,10 @@ export const completeShellIdentityLoad = (
 		return;
 	}
 
-	if (!isCurrentLoad()) {
-		return;
-	}
-
 	try {
 		await dispatch(drainPendingDeviceToIdentitiesLocalSources());
 	} catch (error) {
 		log.error("drain-pending-local-sources-failed", { error });
-	}
-
-	if (!isCurrentLoad()) {
-		return;
 	}
 
 	dispatch(materializePushIntent());
@@ -346,20 +242,8 @@ export const completeShellIdentityLoad = (
 
 
 
-function isReauthAttemptCurrent(
-	session: IdentitySessionStatus,
-	pubkey: string,
-	seq: number,
-): boolean {
-	return (
-		seq === reauthAttemptSeq &&
-		session.kind === "sanctum-reauth" &&
-		session.runtimeIdentity.pubkey === pubkey
-	);
-}
-
 export const completeSanctumReauth =
-	(tokensData: TokensData): AppThunk<Promise<void>> =>
+	(): AppThunk<Promise<void>> =>
 		async (dispatch, getState) => {
 			const session = selectIdentitySession(getState());
 
@@ -374,64 +258,53 @@ export const completeSanctumReauth =
 				return;
 			}
 
-			const attemptSeq = ++reauthAttemptSeq;
-			const isCurrentAttempt = () =>
-				isReauthAttemptCurrent(
-					selectIdentitySession(getState()),
-					runtimeIdentity.pubkey,
-					attemptSeq,
-				);
-			const tokensBeforeReauth = await readSanctumTokens(runtimeIdentity.pubkey).catch(() => null);
-			const verifiedTokens = await verifySanctumTokensInMemory(
-				runtimeIdentity.pubkey,
-				tokensData,
-			);
+			const verification = await dispatch(verifySanctumSession(runtimeIdentity));
 
-			if (!isCurrentAttempt()) {
-				return;
+			if (verification.kind === "reauth-required") {
+				throw new Error(verification.reason);
+			}
+			if (verification.kind === "load-failed") {
+				throw new Error(verification.message);
 			}
 
-			let abortedForStaleAttempt = false;
-			await writeSanctumTokensIf(
-				runtimeIdentity.pubkey,
-				verifiedTokens,
-				(onDisk) => {
-					if (!isCurrentAttempt()) {
-						abortedForStaleAttempt = true;
-						return false;
-					}
-					if (onDisk && isStoredSanctumTokenNewer(onDisk, verifiedTokens)) {
-						return false;
-					}
-					if (
-						onDisk &&
-						onDisk.refresh_token !== tokensBeforeReauth?.refresh_token &&
-						onDisk.refresh_token !== verifiedTokens.refresh_token &&
-						onDisk.refresh_expires_at >= verifiedTokens.refresh_expires_at &&
-						onDisk.expires_at >= verifiedTokens.expires_at
-					) {
-						return false;
-					}
-					return true;
-				},
-			);
 
-			if (abortedForStaleAttempt || !isCurrentAttempt()) {
-				return;
-			}
-
-			clearSanctumIdentitySdk(runtimeIdentity.pubkey);
-			dispatch(clearSanctumReauthRequired({ pubkey: runtimeIdentity.pubkey }));
 			await dispatch(completeShellIdentityLoad(runtimeIdentity));
 		};
 
 
 
+const TERMINAL_SANCTUM_REAUTH_MESSAGES: Record<string, string> = {
+	[ErrorCode.NOT_AUTHENTICATED]: "Please sign in to Sanctum to continue.",
+	[ErrorCode.REFRESH_TOKEN_EXPIRED]: "Your Sanctum session expired. Please sign in again.",
+	[ErrorCode.REFRESH_TOKEN_INVALID]: "Your Sanctum session is no longer valid. Please sign in again.",
+	[ErrorCode.REFRESH_TOKEN_REPLAYED]: "Your Sanctum session was invalidated. Please sign in again.",
+	[ErrorCode.GRANT_REVOKED]: "Your Sanctum access was revoked. Please sign in again.",
+};
+
+
+
+const SANCTUM_PROFILE_MISMATCH = "Identity does not match this Sanctum profile";
+
+function resolveTerminalSanctumAuthReason(error: unknown): string | null {
+	if (error instanceof SanctumDKError) {
+		return TERMINAL_SANCTUM_REAUTH_MESSAGES[error.code] ?? null;
+	}
+	if (error instanceof Error && error.message === SANCTUM_PROFILE_MISMATCH) {
+		return error.message;
+	}
+	return null;
+}
+
+type SanctumVerificationResult =
+	| { kind: "ok" }
+	| { kind: "reauth-required"; reason: string }
+	| { kind: "load-failed"; message: string };
+
 const verifySanctumSession =
 	(
 		runtimeIdentity: ScopedRuntimeIdentity,
 	): AppThunk<Promise<SanctumVerificationResult>> =>
-		async (_dispatch, getState) => {
+		async (_, getState) => {
 			if (runtimeIdentity.type !== IdentityType.SANCTUM) {
 				return { kind: "ok" };
 			}
@@ -445,25 +318,7 @@ const verifySanctumSession =
 			}
 
 			try {
-				const tokens = await readSanctumTokens(runtimeIdentity.pubkey);
-				if (!tokens) {
-					return {
-						kind: "reauth-required",
-						reason: formatSanctumReauthReason(identity.reauthReason),
-					};
-				}
-
 				await getIdentityNostrApi(runtimeIdentity);
-				const tokensAfter = await readSanctumTokens(runtimeIdentity.pubkey);
-				if (!tokensAfter) {
-					const latest = getState().identitiesRegistry.entities[runtimeIdentity.pubkey];
-					const latestReason =
-						latest?.type === IdentityType.SANCTUM ? latest.reauthReason : undefined;
-					return {
-						kind: "reauth-required",
-						reason: formatSanctumReauthReason(latestReason),
-					};
-				}
 				return { kind: "ok" };
 			} catch (error) {
 				const terminalReason = resolveTerminalSanctumAuthReason(error);
@@ -480,5 +335,5 @@ const verifySanctumSession =
 						: "Could not verify Sanctum session",
 				};
 			}
-		};
+		}
 

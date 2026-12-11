@@ -42,7 +42,6 @@ export function AppShell() {
 		case "unlocking-identity":
 			return (
 				<UnlockIdentityScreen
-					key={phase.identityId}
 					identityId={phase.identityId}
 					reason={phase.reason}
 				/>

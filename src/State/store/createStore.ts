@@ -2,18 +2,14 @@
 import { configureStore, type Reducer, type ReducersMapObject } from "@reduxjs/toolkit";
 import { FLUSH, PAUSE, PERSIST, PURGE, REGISTER, REHYDRATE, persistStore, type Storage } from "redux-persist";
 import { historyFetchAllRequested, historyFetchSourceRequested, identityUnloaded } from "../listeners/actions";
-import { createScopeHost, type ScopedReducerBundle, type ScopeMountOptions } from "../scope/scopeHost";
+import { createScopeHost, type ScopedReducerBundle } from "../scope/scopeHost";
 import type { ScopeSession } from "../scope/scopedModule";
 
 export type StoreExtra<Session extends ScopeSession = ScopeSession> = {
 	mountScope: (
 		session: Session,
-		options?: ScopeMountOptions,
+		options?: { beforeCommit?: () => Promise<void> | void },
 	) => Promise<void>;
-	clearScopeIfActive: (
-		scopeId: string,
-		beforeClear?: () => Promise<boolean> | boolean,
-	) => Promise<boolean>;
 };
 
 function rootReducers<R extends ReducersMapObject, S extends Reducer>(
@@ -42,7 +38,6 @@ export function createStore<
 	const host = createScopeHost(options.createScopedReducer, options.storage);
 	const extra: StoreExtra<Session> = {
 		mountScope: () => Promise.reject(new Error("mountScope is not ready")),
-		clearScopeIfActive: () => Promise.reject(new Error("clearScopeIfActive is not ready")),
 	};
 	const store = configureStore({
 		reducer: rootReducers(options.reducers, host.reducer),
@@ -65,19 +60,13 @@ export function createStore<
 			}).prepend(...options.prependMiddleware).concat(...options.appendMiddleware),
 	});
 	const persistor = persistStore(store);
-	const hostStore = { dispatch: (action: unknown) => store.dispatch(action as never) };
 	extra.mountScope = (session, options) => host.mount(
-		hostStore,
+		{ dispatch: (action) => store.dispatch(action as never) },
 		persistor,
 		session,
 		options,
 	);
-	extra.clearScopeIfActive = (scopeId, beforeClear) => host.clearIfActive(
-		hostStore,
-		scopeId,
-		beforeClear,
-	);
-	return { store, persistor, mountScope: extra.mountScope, clearScopeIfActive: extra.clearScopeIfActive };
+	return { store, persistor, mountScope: extra.mountScope };
 }
 
 export type { ScopeSession };

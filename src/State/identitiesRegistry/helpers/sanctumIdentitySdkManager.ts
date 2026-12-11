@@ -8,7 +8,6 @@ const sanctumSdksByPubkey = new Map<string, SanctumDK>();
 export function getOrCreateSanctumIdentitySdk(args: {
 	pubkey: string;
 	tokenDataAdapter: TokenDataAdapter;
-	onReauthRequired?: (reason?: string) => void;
 }): SanctumDK {
 	const existing = sanctumSdksByPubkey.get(args.pubkey);
 	if (existing) return existing;
@@ -17,9 +16,6 @@ export function getOrCreateSanctumIdentitySdk(args: {
 		url: SANCTUM_URL,
 		tokenDataAdapter: args.tokenDataAdapter,
 	});
-	sdk.events.onReauthRequired(({ reason }) => {
-		args.onReauthRequired?.(reason);
-	});
 
 	sanctumSdksByPubkey.set(args.pubkey, sdk);
 	return sdk;
@@ -27,6 +23,15 @@ export function getOrCreateSanctumIdentitySdk(args: {
 
 export function getSanctumIdentitySdk(pubkey: string): SanctumDK | null {
 	return sanctumSdksByPubkey.get(pubkey) ?? null;
+}
+
+export function adoptSanctumIdentitySdk(pubkey: string, sdk: SanctumDK): void {
+	const existing = sanctumSdksByPubkey.get(pubkey);
+	if (existing === sdk) return;
+	if (existing) {
+		void existing.destroy();
+	}
+	sanctumSdksByPubkey.set(pubkey, sdk);
 }
 
 export function clearSanctumIdentitySdk(pubkey: string): void {

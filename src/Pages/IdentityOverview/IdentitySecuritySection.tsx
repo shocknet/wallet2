@@ -7,8 +7,8 @@ import { useToast } from "@/lib/contexts/useToast";
 import { makeIdentityPrivateKeyPmUsername } from "@/lib/pmParams";
 import { ScopedRuntimeIdentity, ScopedRuntimeIdentityExtension, ScopedRuntimeIdentityKeys, ScopedRuntimeIdentitySanctum } from "@/shell/types";
 import { getSanctumIdentitySdk } from "@/State/identitiesRegistry/helpers/sanctumIdentitySdkManager";
-import { identitiesRegistryActions, selectActiveIdentity, selectIdentityByPubkey } from "@/State/identitiesRegistry/slice";
-import { IdentityKeys, IdentitySanctum, IdentityType } from "@/State/identitiesRegistry/types";
+import { identitiesRegistryActions, selectIdentityByPubkey } from "@/State/identitiesRegistry/slice";
+import { IdentityKeys, IdentityType } from "@/State/identitiesRegistry/types";
 import { useAppDispatch, useAppSelector } from "@/State/store/hooks";
 import { Capacitor } from "@capacitor/core";
 import { IonButton, IonChip, IonIcon, IonInput, IonLabel } from "@ionic/react";
@@ -244,9 +244,6 @@ function SanctumSecuritySection({ runtimeIdentity }: { runtimeIdentity: ScopedRu
 	const id = useId();
 	const effectiveTheme = useEffectiveTheme();
 
-	const registryIdentity = useAppSelector(selectActiveIdentity) as IdentitySanctum;
-
-
 	useEffect(() => {
 		const sdk = getSanctumIdentitySdk(runtimeIdentity.pubkey);
 		if (!sdk) return;
@@ -279,9 +276,7 @@ function SanctumSecuritySection({ runtimeIdentity }: { runtimeIdentity: ScopedRu
 						Sanctum session
 					</p>
 					<p className="mt-1 text-sm leading-6 text-muted">
-						{registryIdentity.reauthReason
-							? `Session needs refresh. You will be prompted to sign in again when required. (${registryIdentity.reauthReason})`
-							: "Signed in. If access expires, you will be asked to sign in again."}
+						Signed in. If access expires, you will be asked to sign in again.
 					</p>
 				</div>
 			</div>
