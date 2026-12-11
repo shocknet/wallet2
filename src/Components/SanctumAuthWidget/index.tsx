@@ -1,6 +1,5 @@
 import { useEffect, useId } from "react";
 import { Browser } from "@capacitor/browser";
-import { Device } from "@capacitor/device";
 import { createSanctumDK, type LifecycleAdapter, type SanctumDK, type TokenDataAdapter, type TokensData } from "sanctum-sdk";
 import { SANCTUM_URL, WALLET_URL } from "@/constants";
 import { useEffectiveTheme } from "@/Hooks/useEffectiveTheme";
@@ -87,7 +86,6 @@ export function SanctumAuthWidget({
 			returnTo: isNative ? WALLET_URL : undefined,
 			lifecycleAdapter: isNative ? createNativeLifecycleAdapter() : undefined,
 			tokenDataAdapter,
-			getClientKey: async () => (await Device.getId()).identifier,
 		});
 
 		const handoff = { adopted: false, promoting: false };
