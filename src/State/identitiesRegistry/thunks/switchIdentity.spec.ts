@@ -10,10 +10,11 @@ import type { ScopedRuntimeIdentity } from "@/shell/types";
 import { createStore } from "@/State/store/createStore";
 import type { AppThunkDispatch } from "@/State/store/store";
 import { memoryStorage } from "@tests/support/memoryStorage";
+import { createTestSource } from "@tests/support/sourcesHelpers";
 import { generateAndWrapDataKey } from "../helpers/datakey";
 import { getLocalKeysIdentityApi } from "../helpers/identityNostrApi";
 import { identitiesRegistryActions, identitiesRegistrySlice, selectActiveIdentity } from "../slice";
-import { IdentityType, type IdentityKeys, type PendingSourceDoc } from "../types";
+import { IdentityType, type IdentityKeys } from "../types";
 import { switchIdentity } from "./switchIdentity";
 
 const mocks = vi.hoisted(() => ({
@@ -197,17 +198,17 @@ describe("switchIdentity", () => {
 	});
 
 	it("applies pending source docs and clears them", async () => {
-		const doc = { source_id: "source-1", lpk: "aa" } as PendingSourceDoc;
+		const source = createTestSource();
 		const pendingAlice: LocalIdentity = {
 			...alice,
-			registry: { ...alice.registry, pendingSourceDocs: [doc] },
+			registry: { ...alice.registry, pendingSourceDocs: [source.doc] },
 		};
 		const wallet = createWallet([pendingAlice]);
 
 		await wallet.switchTo(pendingAlice);
 
 		expect(wallet.draft()?.identity_pubkey).toBe(alice.runtime.pubkey);
-		expect(wallet.source("source-1")?.source_id).toBe("source-1");
+		expect(wallet.source(source.id)?.source_id).toBe(source.id);
 		expect(wallet.registry().entities[alice.runtime.pubkey]?.pendingSourceDocs).toBeUndefined();
 	});
 });
