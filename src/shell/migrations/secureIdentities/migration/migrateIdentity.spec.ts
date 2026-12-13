@@ -332,10 +332,15 @@ function sourcesKeyFor(pubkey: string) {
 }
 
 function sanctumSdk(pubkey: string) {
-	createSanctumDKMock.mockImplementation(() => ({
+	createSanctumDKMock.mockImplementation((config) => ({
 		api: {
 			getPublicKey: async () => pubkey,
 			encrypt: async (_target: string, plaintext: string) => `session:${plaintext}`,
+		},
+		session: {
+			setTokenData: async (tokens: TokensData) => {
+				await config.tokenDataAdapter?.setTokenData(tokens);
+			},
 		},
 		destroy: async () => undefined,
 	}) as unknown as ReturnType<typeof createSanctumDK>);

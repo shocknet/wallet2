@@ -1,8 +1,10 @@
+import type { TokensData } from "sanctum-sdk";
 import { generateNewKeyPair } from "@/Api/helpers";
 import { NOSTR_RELAYS } from "@/constants";
 import { getExtentionsWithRetries } from "@/lib/nip07Extension";
 import { HexKeySchema } from "@/lib/regex";
 import { identitiesSelectors } from "@/State/identitiesRegistry/slice";
+import { storeSignInSession } from "@/State/identitiesRegistry/helpers/sanctumSignIn";
 import { createIdentity, type CreateIdentityInput } from "@/State/identitiesRegistry/thunks";
 import { IdentityType } from "@/State/identitiesRegistry/types";
 import type { AppThunk, AppThunkDispatch } from "@/State/store/store";
@@ -131,10 +133,11 @@ async function openIdentityFor(
 
 		try {
 			const tokensData = await upgradeLegacySanctumAccessToken(legacyAccessToken);
+			const pubkey = await sanctumPubkeyFromTokens(tokensData);
 			await createMigratedIdentity(dispatch, {
 				type: IdentityType.SANCTUM,
 				label: "My Sanctum Identity",
-				tokensData,
+				pubkey,
 			}, localSources);
 		} catch (error) {
 			if (error instanceof SanctumLegacyUpgradeRefusedError) {
@@ -167,6 +170,20 @@ async function createLocalKeyIdentity(
 		label: "My Nostr pair Identity",
 		relays: NOSTR_RELAYS,
 	}, localSources);
+}
+
+async function sanctumPubkeyFromTokens(tokensData: TokensData): Promise<string> {
+	try {
+		return await storeSignInSession(tokensData);
+	} catch (error) {
+		if (error instanceof DeviceToIdentitiesMigrationError) throw error;
+		const message = error instanceof Error ? error.message : String(error);
+		throw new DeviceToIdentitiesMigrationError(
+			"Could not create identity",
+			"The profile for these sources could not be created. The sources stored on this device are still here.",
+			message,
+		);
+	}
 }
 
 async function createMigratedIdentity(

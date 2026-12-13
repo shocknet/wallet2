@@ -1,5 +1,4 @@
 import dLogger from "@/Api/helpers/debugLog";
-import { SANCTUM_URL } from "@/constants";
 import {
 	fetchLegacyRemoteSources,
 	migrateToDocs,
@@ -8,11 +7,9 @@ import type { ScopedRuntimeIdentity } from "@/shell/types";
 import type { AppThunk, RootState } from "@/State/store/store";
 import { hexToBytes } from "@noble/hashes/utils";
 import { getPublicKey } from "nostr-tools";
-import { createSanctumDK, type TokensData } from "sanctum-sdk";
 import { appStateActions } from "../../appState/slice";
 import { generateAndWrapDataKey } from "../helpers/datakey";
 import {
-	adaptSanctumDKApiToIdentityNostrApi,
 	getIdentityNostrApi,
 	getLocalKeysIdentityApi,
 	getNostrExtensionIdentityApi,
@@ -24,13 +21,12 @@ import {
 	toWrappedDataKeyStorage,
 } from "../helpers/platformSecretStorage";
 import { identityDocDtag } from "../helpers/processDocs";
-import { writeSanctumTokens } from "../helpers/sanctumTokensStore";
 import { identitiesRegistryActions } from "../slice";
 import { IdentityType, type Identity, type PendingSourceDoc } from "../types";
 
 export type CreateIdentityInput =
 	| { type: IdentityType.LOCAL_KEY; privkey: string; label: string; relays: string[]; userPassword?: string }
-	| { type: IdentityType.SANCTUM; tokensData: TokensData; label: string }
+	| { type: IdentityType.SANCTUM; pubkey: string; label: string }
 	| { type: IdentityType.NIP07; label: string; relays: string[] };
 
 export const createIdentity = (
@@ -72,6 +68,49 @@ async function resolveLegacyBackupSources(api: IdentityNostrApi): Promise<Pendin
 	return migrateToDocs(await fetchLegacyRemoteSources(api, undefined));
 }
 
+function sanctumIdentityRecord(
+	pubkey: string,
+	label: string,
+	wrappedDataKey: Awaited<ReturnType<typeof toWrappedDataKeyStorage>>,
+	unlockedAtMs: number,
+): { identity: Identity; runtime: ScopedRuntimeIdentity } {
+	return {
+		identity: {
+			type: IdentityType.SANCTUM,
+			pubkey,
+			label,
+			wrappedDataKey,
+			createdAt: unlockedAtMs,
+		},
+		runtime: {
+			type: IdentityType.SANCTUM,
+			pubkey,
+			unlockedAtMs,
+		},
+	};
+}
+
+async function buildAdoptedSanctumIdentity(
+	pubkey: string,
+	label: string,
+	getState: () => RootState,
+	unlockedAtMs: number,
+): Promise<{ identity: Identity; runtime: ScopedRuntimeIdentity }> {
+	if (getState().identitiesRegistry.entities[pubkey]) {
+		throw new Error("This identity already exists.");
+	}
+	const nostrApi = await getIdentityNostrApi({
+		type: IdentityType.SANCTUM,
+		pubkey,
+		unlockedAtMs,
+	});
+	const wrappedDataKey = await toWrappedDataKeyStorage(
+		pubkey,
+		await generateAndWrapDataKey(pubkey, nostrApi),
+	);
+	return sanctumIdentityRecord(pubkey, label, wrappedDataKey, unlockedAtMs);
+}
+
 async function buildIdentity(
 	input: CreateIdentityInput,
 	getState: () => RootState,
@@ -109,61 +148,8 @@ async function buildIdentity(
 				},
 			};
 		}
-		case IdentityType.SANCTUM: {
-			let tokensData: TokensData | null = input.tokensData;
-			const sdk = createSanctumDK({
-				url: SANCTUM_URL,
-				tokenDataAdapter: {
-					getTokenData: () => tokensData,
-					setTokenData: (next) => {
-						tokensData = next;
-					},
-					clearTokenData: () => {
-						tokensData = null;
-					},
-				},
-			});
-
-			try {
-				const pubkey = await sdk.api.getPublicKey();
-
-				/*
-				* Existing identity check before writing the sanctum tokens.
-				* This is to prevent overwriting an existing identity's sanctum tokens.
-				*/
-				if (getState().identitiesRegistry.entities[pubkey]) {
-					throw new Error("This identity already exists.");
-				}
-				const wrappedDataKeyCiphertext = await generateAndWrapDataKey(
-					pubkey,
-					adaptSanctumDKApiToIdentityNostrApi(sdk.api),
-				);
-				if (!tokensData) {
-					throw new Error("Sanctum session was cleared before the profile was created");
-				}
-				const [wrappedDataKey] = await Promise.all([
-					toWrappedDataKeyStorage(pubkey, wrappedDataKeyCiphertext),
-					writeSanctumTokens(pubkey, tokensData),
-				]);
-
-				return {
-					identity: {
-						type: IdentityType.SANCTUM,
-						pubkey,
-						label: input.label,
-						wrappedDataKey,
-						createdAt: unlockedAtMs,
-					},
-					runtime: {
-						type: IdentityType.SANCTUM,
-						pubkey,
-						unlockedAtMs,
-					},
-				};
-			} finally {
-				await sdk.destroy();
-			}
-		}
+		case IdentityType.SANCTUM:
+			return buildAdoptedSanctumIdentity(input.pubkey, input.label, getState, unlockedAtMs);
 		case IdentityType.NIP07: {
 			const nostrIdentityApi = await getNostrExtensionIdentityApi();
 			const pubkey = await nostrIdentityApi.getPublicKey();

@@ -34,9 +34,9 @@ export function adoptSanctumIdentitySdk(pubkey: string, sdk: SanctumDK): void {
 	sanctumSdksByPubkey.set(pubkey, sdk);
 }
 
-export function clearSanctumIdentitySdk(pubkey: string): void {
+export function clearSanctumIdentitySdk(pubkey: string, keep?: SanctumDK): void {
 	const existing = sanctumSdksByPubkey.get(pubkey);
-	if (!existing) return;
+	if (!existing || existing === keep) return;
 
 	void existing.destroy();
 	sanctumSdksByPubkey.delete(pubkey);

@@ -84,7 +84,7 @@
 		"react-toastify": "^10.0.4",
 		"react-virtuoso": "^4.13.0",
 		"redux-persist": "^6.0.0",
-		"sanctum-sdk": "github:shocknet/sanctumDK#80a4b19501778d141675fab8f49f9c0ed359a66a",
+		"sanctum-sdk": "github:shocknet/sanctumDK#6168316595a4b3678eb1e72ac8235f596bde2b8d",
 		"sortablejs": "^1.15.1",
 		"styled-components": "^6.1.18",
 		"swiper": "^12.1.2",

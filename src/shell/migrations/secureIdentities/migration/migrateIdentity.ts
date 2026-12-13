@@ -17,17 +17,15 @@ import {
 	toLocalPrivateKeyStorage,
 	toWrappedDataKeyStorage,
 } from "@/State/identitiesRegistry/helpers/platformSecretStorage";
-import {
-	readSanctumTokens,
-	writeSanctumTokens,
-} from "@/State/identitiesRegistry/helpers/sanctumTokensStore";
+import { readSanctumTokens } from "@/State/identitiesRegistry/helpers/sanctumTokensStore";
+import { createTokenAdapter } from "@/State/identitiesRegistry/helpers/sanctumSignIn";
 import { identitiesRegistryActions } from "@/State/identitiesRegistry/slice";
 import {
 	IdentityType,
 	type Identity,
 	type PendingSourceDoc,
 } from "@/State/identitiesRegistry/types";
-import { persistor, type AppThunkDispatch } from "@/State/store/store";
+import { persistor, store, type AppThunkDispatch } from "@/State/store/store";
 import {
 	DeviceToIdentitiesMigrationError,
 	SanctumLegacyUpgradeRefusedError,
@@ -243,23 +241,19 @@ async function withSanctum<T>(
 	tokensData: TokensData,
 	run: (api: { encrypt: (pubkey: string, plaintext: string) => Promise<string> }) => Promise<T>,
 ): Promise<T> {
-	let current: TokensData | null = tokensData;
+	const holder = createTokenAdapter(tokensData);
 	const sdk = createSanctumDK({
 		url: SANCTUM_URL,
-		tokenDataAdapter: {
-			getTokenData: () => current,
-			setTokenData: (next) => {
-				current = next;
-			},
-			clearTokenData: () => {
-				current = null;
-			},
-		},
+		tokenDataAdapter: holder.adapter,
 	});
 
 	try {
 		const wirePublicKey = await sdk.api.getPublicKey();
+		const latest = holder.latest();
 		if (wirePublicKey !== pubkey) {
+			if (latest && store.getState().identitiesRegistry.entities[wirePublicKey]) {
+				await holder.persist(wirePublicKey, sdk);
+			}
 			throw new SecureIdentitiesMigrationError(
 				"Sanctum account does not match this profile",
 				"Sanctum session does not match this identity’s public key.",
@@ -268,11 +262,16 @@ async function withSanctum<T>(
 				{ detail: cannotUpgradeDetail },
 			);
 		}
-		const result = await run(sdk.api);
-		if (current) {
-			await writeSanctumTokens(pubkey, current);
+		if (!latest) {
+			throw new SecureIdentitiesMigrationError(
+				"Sanctum access token missing",
+				"Sanctum session was cleared before it could be stored.",
+				pubkey,
+				["drop"],
+			);
 		}
-		return result;
+		await holder.persist(pubkey, sdk);
+		return await run(sdk.api);
 	} finally {
 		await sdk.destroy();
 	}

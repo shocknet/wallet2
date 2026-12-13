@@ -125,13 +125,18 @@ beforeEach(() => {
 	getExtentionsWithRetriesMock.mockReset();
 	getExtentionsWithRetriesMock.mockResolvedValue(null);
 	createSanctumDKMock.mockReset();
-	createSanctumDKMock.mockImplementation(() => ({
+	createSanctumDKMock.mockImplementation((config) => ({
 		api: {
 			getPublicKey: async () => sanctumKeys.publicKey,
 			encrypt: async () => "ciphertext",
 			decrypt: async () => "plaintext",
 			getRelays: async () => ({}),
 			signEvent: async () => "{}",
+		},
+		session: {
+			setTokenData: async (tokens: TokensData) => {
+				await config.tokenDataAdapter?.setTokenData(tokens);
+			},
 		},
 		events: { onReauthRequired: () => undefined },
 		destroy: async () => undefined,

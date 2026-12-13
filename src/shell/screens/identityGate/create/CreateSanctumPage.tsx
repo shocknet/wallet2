@@ -7,7 +7,6 @@ import {
 	useIonLoading,
 } from "@ionic/react";
 import { useRef } from "react";
-import type { TokensData } from "sanctum-sdk";
 import { SanctumAuthWidget } from "@/Components/SanctumAuthWidget";
 import { ShockwalletHero } from "@/Components/common/ui/ShockwalletHero";
 import { DisclaimerFooter } from "@/Components/common/info/disclaimerFooter";
@@ -26,7 +25,7 @@ export function CreateSanctumPage() {
 	const authHandledRef = useRef(false);
 
 	const onAuthenticated = useEventCallback(
-		async (tokensData: TokensData) => {
+		async (pubkey: string) => {
 			if (authHandledRef.current) return;
 			authHandledRef.current = true;
 			try {
@@ -35,7 +34,7 @@ export function CreateSanctumPage() {
 					createAndRequestIdentityLoad({
 						type: IdentityType.SANCTUM,
 						label: "New Sanctum Identity",
-						tokensData,
+						pubkey,
 					}),
 				);
 			} catch (err: unknown) {
@@ -72,7 +71,7 @@ export function CreateSanctumPage() {
 						</p>
 					</div>
 					<SanctumAuthWidget
-						onTokensUpdated={onAuthenticated}
+						onAuthenticated={onAuthenticated}
 						className="w-full max-w-md"
 					/>
 				</div>

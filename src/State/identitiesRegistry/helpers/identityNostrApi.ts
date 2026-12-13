@@ -6,12 +6,8 @@ import { NOSTR_RELAYS } from "@/constants";
 import { IdentityType } from "../types";
 import { getExtentionsWithRetries } from "@/lib/nip07Extension";
 import { type RootState } from "@/State/store/store";
-import {
-	deleteSanctumTokens,
-	readSanctumTokens,
-	writeSanctumTokens,
-} from "./sanctumTokensStore";
 import { type SanctumApi, type TokenDataAdapter } from "sanctum-sdk";
+import { createPubkeyTokenAdapter } from "./sanctumSignIn";
 import {
 	clearSanctumIdentitySdk,
 	getOrCreateSanctumIdentitySdk,
@@ -106,14 +102,6 @@ export async function getLocalKeysIdentityApi(keys: NostrKeyPair, relays: string
 	return api;
 }
 
-function createSanctumTokenAdapter(pubkey: string): TokenDataAdapter {
-	return {
-		getTokenData: () => readSanctumTokens(pubkey),
-		setTokenData: (tokensData) => writeSanctumTokens(pubkey, tokensData),
-		clearTokenData: () => deleteSanctumTokens(pubkey),
-	};
-}
-
 async function verifySanctumPubkey(
 	pubkey: string,
 	tokenDataAdapter: TokenDataAdapter,
@@ -149,7 +137,8 @@ async function buildNonSanctumApi(identity: ScopedRuntimeIdentity): Promise<Iden
 
 /**
  * Sanctum tokens are read and written on disk for this pubkey.
- * Create, unlock, and the ready app all use this same adapter.
+ * A sign-in client already adopted for this pubkey is reused.
+ * Otherwise unlock and the ready app share one adapter locked to the pubkey.
  */
 export async function getIdentityNostrApi(
 	identity: ScopedRuntimeIdentity,
@@ -160,7 +149,7 @@ export async function getIdentityNostrApi(
 
 	return verifySanctumPubkey(
 		identity.pubkey,
-		createSanctumTokenAdapter(identity.pubkey),
+		createPubkeyTokenAdapter(identity.pubkey),
 	);
 }
 

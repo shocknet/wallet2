@@ -92,7 +92,7 @@ export function SanctumReauthScreen({
 							profilePubkey={runtimeIdentity.pubkey}
 							onBusy={setSubmitting}
 							onError={setSubmitError}
-							onSessionReady={() => {
+							onAuthenticated={() => {
 								setSubmitError(null);
 								return dispatch(completeSanctumReauth());
 							}}
