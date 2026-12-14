@@ -6,7 +6,7 @@ import {
 	IonToolbar,
 	useIonLoading,
 } from "@ionic/react";
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { SanctumAuthWidget } from "@/Components/SanctumAuthWidget";
 import { ShockwalletHero } from "@/Components/common/ui/ShockwalletHero";
 import { DisclaimerFooter } from "@/Components/common/info/disclaimerFooter";
@@ -22,7 +22,16 @@ export function CreateSanctumPage() {
 	const dispatch = useAppDispatch();
 	const { showToast } = useToast();
 	const [presentLoading, dismissLoading] = useIonLoading();
+	const [widgetKey, setWidgetKey] = useState(0);
 	const authHandledRef = useRef(false);
+
+	const onError = useEventCallback((message: string) => {
+		showToast({
+			color: "danger",
+			message,
+		});
+		setWidgetKey((prev) => prev + 1);
+	});
 
 	const onAuthenticated = useEventCallback(
 		async (pubkey: string) => {
@@ -46,6 +55,7 @@ export function CreateSanctumPage() {
 							? err.message
 							: "Could not create Sanctum profile",
 				});
+				setWidgetKey((prev) => prev + 1);
 			} finally {
 				await dismissLoading();
 			}
@@ -71,7 +81,9 @@ export function CreateSanctumPage() {
 						</p>
 					</div>
 					<SanctumAuthWidget
+						key={widgetKey}
 						onAuthenticated={onAuthenticated}
+						onError={onError}
 						className="w-full max-w-md"
 					/>
 				</div>

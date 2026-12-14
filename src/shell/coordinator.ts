@@ -115,11 +115,14 @@ const continueAfterMigrationSuccess =
 
 export const proceedAfterIdentityUnlocked = (
 	runtimeIdentity: ScopedRuntimeIdentity,
-): AppThunk<Promise<void>> => async (dispatch) => {
+): AppThunk<Promise<void>> => async (dispatch, getState) => {
+	const session = selectIdentitySession(getState());
+	if (session.kind !== "unlock-requested" || session.identityId !== runtimeIdentity.pubkey) return;
 	const verification = await dispatch(verifySanctumSession(
 		runtimeIdentity,
 	));
 
+	if (selectIdentitySession(getState()) !== session) return;
 	if (verification.kind === "reauth-required") {
 		if (runtimeIdentity.type !== IdentityType.SANCTUM) return;
 		dispatch(
@@ -149,7 +152,9 @@ export const requestIdentityUnlock =
 		identityId: string;
 		reason: UnlockReason;
 	}): AppThunk<void> =>
-		(dispatch) => {
+		(dispatch, getState) => {
+			const session = selectIdentitySession(getState());
+			if (session.kind === "unlock-requested" && session.identityId === input.identityId) return;
 			dispatch(
 				shellActions.identityUnlockRequested({
 					identityId: input.identityId,
@@ -253,6 +258,7 @@ export const completeSanctumReauth =
 			}
 
 			const verification = await dispatch(verifySanctumSession(runtimeIdentity));
+			if (selectIdentitySession(getState()) !== session) return;
 
 			if (verification.kind === "reauth-required") {
 				throw new Error(verification.reason);
