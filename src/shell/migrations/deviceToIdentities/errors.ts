@@ -1,26 +1,11 @@
-
 export type DeviceToIdentitiesMigrationFailure = {
 	migration: "device-to-identities-migration";
-	code: DeviceToIdentitiesMigrationErrorCode;
+	title: string;
 	message: string;
-	repairActions: DeviceToIdentitiesRepairAction[];
-	legacyBackupKind: LegacyBackupKind;
+	detail?: string;
 };
 
-export type DeviceToIdentitiesMigrationErrorCode =
-	| "legacy-backup-state-corrupt"
-	| "sanctum-token-missing"
-	| "sanctum-upgrade-failed"
-	| "sanctum-upgrade-network-failed"
-	| "extension-unavailable"
-	| "extension-not-initialized"
-	| "legacy-backup-inconsistent"
-	| "create-identity-failed"
-	| "legacy-sources-absorb-failed"
-	| "storage-failed"
-	| "unknown";
-
-export type DeviceToIdentitiesRepairAction = "retry" | "continue-fresh";
+export type DeviceToIdentitiesRepairAction = "retry" | "continue-with-local-sources";
 
 export type LegacyBackupKind =
 	| "none"
@@ -30,55 +15,24 @@ export type LegacyBackupKind =
 	| "unknown";
 
 export class DeviceToIdentitiesMigrationError extends Error {
-	readonly name = "ToIdentitiesMigrationError";
+	readonly name = "DeviceToIdentitiesMigrationError";
 
 	constructor(
-		readonly code: DeviceToIdentitiesMigrationErrorCode,
+		readonly title: string,
 		message: string,
-		readonly legacyBackupKind: LegacyBackupKind,
-		options?: { cause?: unknown },
+		readonly detail?: string,
 	) {
-		super(message, options);
-	}
-}
-
-function repairActionsForCode(
-	code: DeviceToIdentitiesMigrationErrorCode,
-): DeviceToIdentitiesRepairAction[] {
-	switch (code) {
-		case "storage-failed":
-		case "sanctum-upgrade-network-failed":
-		case "extension-unavailable":
-		case "extension-not-initialized":
-			return ["retry"];
-		case "legacy-backup-inconsistent":
-		case "sanctum-token-missing":
-			return ["continue-fresh"];
-		default:
-			return ["retry", "continue-fresh"];
+		super(message);
 	}
 }
 
 export function toDeviceToIdentitiesMigrationFailure(
-	error: unknown,
+	error: DeviceToIdentitiesMigrationError,
 ): DeviceToIdentitiesMigrationFailure {
-	if (error instanceof DeviceToIdentitiesMigrationError) {
-		return {
-			migration: "device-to-identities-migration",
-			code: error.code,
-			message: error.message,
-			repairActions: repairActionsForCode(error.code),
-			legacyBackupKind: error.legacyBackupKind,
-		};
-	}
-
-	const message = error instanceof Error ? error.message : String(error);
-
 	return {
 		migration: "device-to-identities-migration",
-		code: "unknown",
-		message: message || "an unknown error occurred",
-		repairActions: repairActionsForCode("unknown"),
-		legacyBackupKind: "unknown",
+		title: error.title,
+		message: error.message,
+		detail: error.detail,
 	};
 }

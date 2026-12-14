@@ -2,24 +2,18 @@ import { resetClientsCluster } from "@/Api/nostr";
 import dLogger from "@/Api/helpers/debugLog";
 import { getDeviceId } from "@/constants";
 import { createDeferred } from "@/lib/deferred";
-import { identityActions, selectIdentityDraft } from "@/State/scoped/backups/identity/slice";
-import type { AppThunk, AppThunkDispatch, RootState } from "@/State/store/store";
+import { identityActions } from "@/State/scoped/backups/identity/slice";
+import { sourcesActions } from "@/State/scoped/backups/sources/slice";
+import type { AppThunk, AppThunkDispatch } from "@/State/store/store";
 import type { ScopedRuntimeIdentity } from "@/shell/types";
-import {
-	applyMigratedSourceDocs,
-	getSourcesFromLegacyRemoteBackup,
-	migrateLegacySourcesToDocs,
-} from "@/shell/migrations/deviceToIdentities/legacySources";
 import { appApi } from "../../api/api";
 import { identityUnloaded } from "../../listeners/actions";
 import { unwrapDataKeyWithNip44 } from "../helpers/datakey";
-import { getActiveIdentityNostrApi, getIdentityNostrApi } from "../helpers/identityNostrApi";
-import { fetchNip78Event } from "../helpers/nostr";
-import { identityDocDtag } from "../helpers/processDocs";
+import { getIdentityNostrApi } from "../helpers/identityNostrApi";
 import { clearSanctumIdentitySdk } from "../helpers/sanctumIdentitySdkManager";
 import { identitiesRegistryActions, selectActiveIdentity } from "../slice";
 import { resolveWrappedDataKeyCiphertext } from "../helpers/platformSecretStorage";
-import { IdentityType } from "../types";
+import { IdentityType, type PendingSourceDoc } from "../types";
 
 export const tearDownCurrentIdentity = (): AppThunk<Promise<void>> => {
 	return async (dispatch, getState) => {
@@ -96,7 +90,14 @@ export const switchIdentity = (toIdentity: ScopedRuntimeIdentity): AppThunk<Prom
 		});
 
 
-		await reconcileMissingIdentityDoc(dispatch, getState, log);
+		if (fromRegistry.pendingSourceDocs !== undefined) {
+			adoptPendingSourceDocs(dispatch, fromRegistry.pendingSourceDocs, toIdentity.pubkey);
+		}
+
+		dispatch(identityActions.initIdentityDoc({
+			identity_pubkey: toIdentity.pubkey,
+			by: getDeviceId(),
+		}));
 
 		dispatch(identitiesRegistryActions.setLastActiveIdentityId({ pubkey: toIdentity.pubkey }));
 		dLogger.setIdentityContext({ identityPubkey: toIdentity.pubkey, identityType: toIdentity.type });
@@ -104,33 +105,25 @@ export const switchIdentity = (toIdentity: ScopedRuntimeIdentity): AppThunk<Prom
 	}
 }
 
-async function reconcileMissingIdentityDoc(
+function adoptPendingSourceDocs(
 	dispatch: AppThunkDispatch,
-	getState: () => RootState,
-	log: ReturnType<typeof dLogger.withContext>,
+	docs: PendingSourceDoc[],
+	pubkey: string,
 ) {
-	if (selectIdentityDraft(getState()) !== undefined) return;
-
-	try {
-		const identityApi = await getActiveIdentityNostrApi(getState);
-		const identityDoc = await fetchNip78Event(identityApi, identityDocDtag);
-		if (identityDoc) {
-			log.info("found-remote-identity-doc");
-		} else {
-			const remoteLegacySources = await getSourcesFromLegacyRemoteBackup(identityApi);
-			const legacySourceDocs = migrateLegacySourcesToDocs(remoteLegacySources);
-			if (legacySourceDocs.length) {
-				log.info("importing-legacy-sources", { data: { count: legacySourceDocs.length } });
-				applyMigratedSourceDocs(dispatch, legacySourceDocs);
-			}
+	for (const sourceDoc of docs) {
+		const { vanity_name, ...source } = sourceDoc;
+		dispatch(sourcesActions._createDraftDoc({
+			sourceId: source.source_id,
+			draft: source,
+		}));
+		if (vanity_name) {
+			dispatch(sourcesActions.setVanityName({
+				sourceId: source.source_id,
+				vanityName: vanity_name,
+			}));
 		}
-	} catch (error) {
-		log.error("identity-doc-lookup-failed", { error });
 	}
 
-	const pubkey = getState().scoped?.runtimeIdentity.pubkey;
-	if (!pubkey || selectIdentityDraft(getState()) !== undefined) return;
-	log.debug("init-identity-doc");
-	dispatch(identityActions.initIdentityDoc({ identity_pubkey: pubkey, by: getDeviceId() }));
+	dispatch(identitiesRegistryActions.clearPendingSourceDocs({ pubkey }));
 }
 

@@ -2,10 +2,15 @@ import AES from "crypto-js/aes";
 import encUtf8 from "crypto-js/enc-utf8";
 
 
+import { generateNewKeyPair } from "@/Api/helpers";
 import { Filesystem, Directory } from "@capacitor/filesystem";
 import { isPlatform } from "@ionic/react";
-import { getPublicKey } from "nostr-tools";
-import { hexToBytes } from "@noble/hashes/utils";
+import { HexKeySchema } from "@/lib/regex";
+import {
+	legacySourcesFromBackupDocument,
+	migrateToDocs,
+} from "@/shell/migrations/deviceToIdentities";
+import type { LegacySourceDoc } from "@/shell/migrations/deviceToIdentities/legacySources/migrateToDocs";
 
 function timestampName(prefix: string, ext = "dat") {
 	const ts = new Date().toLocaleString().replace(/[,:\s/]/g, "-");
@@ -44,12 +49,28 @@ export async function downloadNsecBackup(nsec: string, passphrase: string, filen
 
 
 
-export type ImportResult =
-	| { kind: "nsec"; nsec: string }
-	| { kind: "legacy"; parsed: Record<string, any> };
+export type ImportedFileBackup = {
+	privateKey: string;
+	sources: LegacySourceDoc[];
+};
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+	return !!value && typeof value === "object" && !Array.isArray(value);
+}
 
-export async function importBackupFileText(fileText: string, passphrase: string): Promise<ImportResult> {
+function legacyFileBackup(parsed: unknown): ImportedFileBackup {
+	const record = isRecord(parsed) ? parsed : {};
+	const sources = migrateToDocs(legacySourcesFromBackupDocument(record, undefined));
+	if (sources.length === 0) {
+		throw new Error("No sources found in this legacy file backup.");
+	}
+	return {
+		privateKey: generateNewKeyPair().privateKey,
+		sources,
+	};
+}
+
+export async function importBackupFileText(fileText: string, passphrase: string): Promise<ImportedFileBackup> {
 	if (!fileText) throw new Error("Empty file");
 	if (!passphrase) throw new Error("Missing passphrase");
 
@@ -69,28 +90,20 @@ export async function importBackupFileText(fileText: string, passphrase: string)
 	}
 
 
+	const privateKey = HexKeySchema.safeParse(plaintext.trim());
+	if (privateKey.success) {
+		return { privateKey: privateKey.data, sources: [] };
+	}
+
 	try {
-		const parsed = JSON.parse(plaintext);
-		if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-			return { kind: "legacy", parsed };
-		} else {
-			return { kind: "legacy", parsed: {} };
+		return legacyFileBackup(JSON.parse(plaintext));
+	} catch (error) {
+		if (error instanceof SyntaxError) {
+			throw new Error("This file is not a Nostr private key or a legacy wallet backup.");
 		}
-	} catch {
-		/* It's an nsec */
+		throw error;
 	}
-
-	try {
-		getPublicKey(hexToBytes(plaintext.trim()));
-	} catch {
-		throw new Error("Invalid Nostr private key in the file backup.")
-	}
-
-	return { kind: "nsec", nsec: plaintext.trim() };
 }
 
 
-export async function importBackupFile(file: File, passphrase: string): Promise<ImportResult> {
-	const text = await file.text();
-	return importBackupFileText(text, passphrase);
-}
+

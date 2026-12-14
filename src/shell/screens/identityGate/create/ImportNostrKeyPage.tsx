@@ -1,4 +1,3 @@
-import { generateNewKeyPair } from "@/Api/helpers";
 import SectionDivider from "@/Components/common/ui/sectionDivider";
 import { ShockwalletHero } from "@/Components/common/ui/ShockwalletHero";
 import { DisclaimerFooter } from "@/Components/common/info/disclaimerFooter";
@@ -6,12 +5,8 @@ import { NOSTR_RELAYS } from "@/constants";
 import { usePasswordCreationModal } from "@/Components/password/PasswordCreationModal";
 import { usePasswordInputModal } from "@/Components/password/PasswordInputModal";
 import { useToast } from "@/lib/contexts/useToast";
-import { importBackupFileText } from "@/lib/file-backup";
+import { importBackupFileText, type ImportedFileBackup } from "@/lib/file-backup";
 import { makeIdentityPrivateKeyPmUsername } from "@/lib/pmParams";
-import {
-	getSourcesFromLegacyFileBackup,
-	type SourceToMigrate,
-} from "@/shell/migrations/deviceToIdentities/legacySources";
 import { createAndRequestIdentityLoad } from "@/shell/coordinator";
 import { IdentityType } from "@/State/identitiesRegistry/types";
 import { useAppDispatch } from "@/State/store/hooks";
@@ -39,6 +34,7 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { parsePrivateKey } from "@/lib/parse";
 
 export function ImportNostrKeyPage() {
 	const dispatch = useAppDispatch();
@@ -51,17 +47,17 @@ export function ImportNostrKeyPage() {
 	const fileInputRef = useRef<HTMLInputElement>(null);
 	const [privKey, setPrivKey] = useState("");
 
-	const inputPrivKeyIsValid =
-		privKey.length === 64 && /^[0-9a-f]{64}$/i.test(privKey);
+	const normalizedPrivateKey = parsePrivateKey(privKey);
+
 
 	const pmUsername = useMemo(
 		() =>
-			privKey
+			normalizedPrivateKey
 				? makeIdentityPrivateKeyPmUsername(
-					getPublicKey(hexToBytes(privKey)),
+					getPublicKey(hexToBytes(normalizedPrivateKey)),
 				)
 				: "",
-		[privKey],
+		[normalizedPrivateKey],
 	);
 
 	const askCreatePassword = usePasswordCreationModal(
@@ -71,7 +67,7 @@ export function ImportNostrKeyPage() {
 	);
 
 	const completeIdentityCreation = useCallback(
-		async (key: string, _sources: SourceToMigrate[]) => {
+		async (key: string, sources: ImportedFileBackup["sources"]) => {
 			let userPassword: string | undefined;
 			if (!Capacitor.isNativePlatform()) {
 				const result = await askCreatePassword();
@@ -89,7 +85,7 @@ export function ImportNostrKeyPage() {
 						label: "New Nostr Key Identity",
 						relays: NOSTR_RELAYS,
 						userPassword,
-					}),
+					}, sources),
 				);
 			} catch (err: unknown) {
 				showToast({
@@ -107,9 +103,9 @@ export function ImportNostrKeyPage() {
 	);
 
 	const handleImportNostrKey = useCallback(() => {
-		if (!inputPrivKeyIsValid) return;
-		void completeIdentityCreation(privKey, []);
-	}, [inputPrivKeyIsValid, privKey, completeIdentityCreation]);
+		if (!normalizedPrivateKey) return;
+		completeIdentityCreation(normalizedPrivateKey, []);
+	}, [normalizedPrivateKey, completeIdentityCreation]);
 
 	const getDataFromFileBackup = useCallback(
 		async (e: ChangeEvent<HTMLInputElement>) => {
@@ -137,25 +133,9 @@ export function ImportNostrKeyPage() {
 				return;
 			}
 
-			let importedKey: string;
-			let sources: SourceToMigrate[] = [];
-
+			let imported: ImportedFileBackup;
 			try {
-				const res = await importBackupFileText(fileText, result.data);
-				if (res.kind === "nsec") {
-					importedKey = res.nsec;
-				} else {
-					sources = getSourcesFromLegacyFileBackup(res.parsed);
-					if (!sources.length) {
-						showToast({
-							color: "danger",
-							message: "No sources found in this legacy file backup.",
-						});
-						e.target.value = "";
-						return;
-					}
-					importedKey = generateNewKeyPair().privateKey;
-				}
+				imported = await importBackupFileText(fileText, result.data);
 			} catch (err: unknown) {
 				showToast({
 					color: "danger",
@@ -169,7 +149,7 @@ export function ImportNostrKeyPage() {
 			}
 
 			e.target.value = "";
-			void completeIdentityCreation(importedKey, sources);
+			void completeIdentityCreation(imported.privateKey, imported.sources);
 		},
 		[askInputPassword, showToast, completeIdentityCreation],
 	);
@@ -201,6 +181,8 @@ export function ImportNostrKeyPage() {
 									label="Nostr key"
 									labelPlacement="stacked"
 									className="filled-input"
+									type="password"
+									autocomplete="off"
 									value={privKey}
 									onIonInput={(e) =>
 										setPrivKey(e.detail.value || "")
@@ -209,7 +191,7 @@ export function ImportNostrKeyPage() {
 									mode="md"
 								/>
 								<IonButton
-									disabled={!inputPrivKeyIsValid}
+									disabled={!normalizedPrivateKey}
 									className="w-full [--border-radius:12px]"
 									color="tertiary"
 									fill="solid"

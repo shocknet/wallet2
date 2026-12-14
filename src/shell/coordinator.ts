@@ -6,11 +6,12 @@ import {
 	IdentityType,
 } from "../State/identitiesRegistry/types";
 import { createIdentity, switchIdentity, type CreateIdentityInput } from "../State/identitiesRegistry/thunks";
+import type { PendingSourceDoc } from "../State/identitiesRegistry/types";
 import { selectIdentities } from "../State/identitiesRegistry/slice";
 import { shellActions } from "./slice";
 import { runShellMigrations } from "./migrations";
 import {
-	continueFreshAfterDeviceToIdentitiesFailure,
+	clearLegacyBackupState,
 	drainPendingDeviceToIdentitiesLocalSources,
 	type DeviceToIdentitiesMigrationFailure,
 } from "./migrations/deviceToIdentities";
@@ -53,10 +54,6 @@ export const startShell =
 		dispatch(continueAfterMigrationSuccess());
 	};
 
-export const retryShellMigration =
-	(): AppThunk<Promise<void>> => async (dispatch) => {
-		await dispatch(startShell());
-	};
 
 export const repairDeviceToIdentitiesMigration =
 	(
@@ -64,13 +61,11 @@ export const repairDeviceToIdentitiesMigration =
 		action: DeviceToIdentitiesRepairAction,
 	): AppThunk<Promise<void>> =>
 		async (dispatch) => {
-			if (action === "continue-fresh") {
-				await continueFreshAfterDeviceToIdentitiesFailure();
-				dispatch(continueAfterMigrationSuccess());
-				return;
+			if (action === "continue-with-local-sources") {
+				clearLegacyBackupState();
 			}
 
-			await dispatch(retryShellMigration());
+			await dispatch(startShell());
 		};
 
 export const repairSecureIdentitiesMigration =
@@ -79,13 +74,11 @@ export const repairSecureIdentitiesMigration =
 		action: SecureIdentitiesRepairAction,
 	): AppThunk<Promise<void>> =>
 		async (dispatch) => {
-			if (action === "continue-fresh") {
+			if (action === "drop") {
 				await continueFreshAfterSecureIdentitiesFailure(failure);
-				await dispatch(startShell());
-				return;
 			}
 
-			await dispatch(retryShellMigration());
+			await dispatch(startShell());
 		};
 
 const continueAfterMigrationSuccess =
@@ -122,11 +115,14 @@ const continueAfterMigrationSuccess =
 
 export const proceedAfterIdentityUnlocked = (
 	runtimeIdentity: ScopedRuntimeIdentity,
-): AppThunk<Promise<void>> => async (dispatch) => {
+): AppThunk<Promise<void>> => async (dispatch, getState) => {
+	const session = selectIdentitySession(getState());
+	if (session.kind !== "unlock-requested" || session.identityId !== runtimeIdentity.pubkey) return;
 	const verification = await dispatch(verifySanctumSession(
 		runtimeIdentity,
 	));
 
+	if (selectIdentitySession(getState()) !== session) return;
 	if (verification.kind === "reauth-required") {
 		if (runtimeIdentity.type !== IdentityType.SANCTUM) return;
 		dispatch(
@@ -156,7 +152,9 @@ export const requestIdentityUnlock =
 		identityId: string;
 		reason: UnlockReason;
 	}): AppThunk<void> =>
-		(dispatch) => {
+		(dispatch, getState) => {
+			const session = selectIdentitySession(getState());
+			if (session.kind === "unlock-requested" && session.identityId === input.identityId) return;
 			dispatch(
 				shellActions.identityUnlockRequested({
 					identityId: input.identityId,
@@ -190,8 +188,9 @@ export const cancelIdentityUnlock = (): AppThunk<void> => (dispatch, getState) =
 
 export const createAndRequestIdentityLoad = (
 	input: CreateIdentityInput,
+	localDocs: PendingSourceDoc[] = [],
 ): AppThunk<Promise<void>> => async (dispatch) => {
-	const runtimeIdentity = await dispatch(createIdentity(input));
+	const runtimeIdentity = await dispatch(createIdentity(input, localDocs));
 	await dispatch(completeShellIdentityLoad(runtimeIdentity));
 };
 
@@ -259,6 +258,7 @@ export const completeSanctumReauth =
 			}
 
 			const verification = await dispatch(verifySanctumSession(runtimeIdentity));
+			if (selectIdentitySession(getState()) !== session) return;
 
 			if (verification.kind === "reauth-required") {
 				throw new Error(verification.reason);

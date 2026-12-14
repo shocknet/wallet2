@@ -1,58 +1,31 @@
 import { useEffect, useId } from "react";
 import { Browser } from "@capacitor/browser";
-import { createSanctumDK, type LifecycleAdapter, type SanctumDK, type TokenDataAdapter, type TokensData } from "sanctum-sdk";
+import { createSanctumDK, type LifecycleAdapter } from "sanctum-sdk";
 import { SANCTUM_URL, WALLET_URL } from "@/constants";
 import { useEffectiveTheme } from "@/Hooks/useEffectiveTheme";
 import { useEventCallback } from "@/Hooks/useEventCallback";
 import { Capacitor } from "@capacitor/core";
 import {
-	adoptSanctumIdentitySdk,
-	clearSanctumIdentitySdk,
-} from "@/State/identitiesRegistry/helpers/sanctumIdentitySdkManager";
-import { deleteSanctumTokens, writeSanctumTokens } from "@/State/identitiesRegistry/helpers/sanctumTokensStore";
+	DIFFERENT_PROFILE_MESSAGE,
+	createTokenAdapter,
+	installSignInSession,
+} from "@/State/identitiesRegistry/helpers/sanctumSignIn";
+import { store } from "@/State/store/store";
 import { App } from "@capacitor/app";
 
-const DIFFERENT_PROFILE_MESSAGE = "This Sanctum account belongs to a different profile.";
-
-function createProfileTokenAdapter(pubkey: string): {
-	adapter: TokenDataAdapter;
-	commit: () => Promise<void>;
-} {
-	let memory: TokensData | null = null;
-	let committed = false;
-
-	return {
-		adapter: {
-			getTokenData: () => memory,
-			setTokenData: async (tokens) => {
-				memory = tokens;
-				if (committed) await writeSanctumTokens(pubkey, tokens);
-			},
-			clearTokenData: async () => {
-				memory = null;
-				if (committed) await deleteSanctumTokens(pubkey);
-			},
-		},
-		commit: async () => {
-			committed = true;
-			if (memory) await writeSanctumTokens(pubkey, memory);
-		},
-	};
-}
-
 type SanctumAuthWidgetProps = {
-	onTokensUpdated?: (tokensData: TokensData) => void | Promise<void>;
+	/** Called after the sign-in is stored and its client is adopted. */
+	onAuthenticated?: (pubkey: string) => void | Promise<void>;
+	/** When set, this sign-in is a reauth for that profile. */
 	profilePubkey?: string;
-	onSessionReady?: () => void | Promise<void>;
 	onError?: (message: string) => void;
 	onBusy?: (busy: boolean) => void;
 	className?: string;
 };
 
 export function SanctumAuthWidget({
-	onTokensUpdated,
+	onAuthenticated,
 	profilePubkey,
-	onSessionReady,
 	onError,
 	onBusy,
 	className,
@@ -60,59 +33,59 @@ export function SanctumAuthWidget({
 	const rawId = useId();
 	const containerId = `sanctum-auth-widget-${rawId.replace(/:/g, "-")}`;
 	const effectiveTheme = useEffectiveTheme();
-	const handleTokensUpdated = useEventCallback(onTokensUpdated);
-	const handleSessionReady = useEventCallback(onSessionReady);
+	const handleAuthenticated = useEventCallback(onAuthenticated);
 	const handleError = useEventCallback(onError);
 	const handleBusy = useEventCallback(onBusy);
 
 	useEffect(() => {
-		let memoryTokens: TokensData | null = null;
-		let profileTokens: ReturnType<typeof createProfileTokenAdapter> | null = null;
-		const tokenDataAdapter: TokenDataAdapter = profilePubkey
-			? (profileTokens = createProfileTokenAdapter(profilePubkey)).adapter
-			: {
-				getTokenData: () => memoryTokens,
-				setTokenData: (tokens) => {
-					memoryTokens = tokens;
-				},
-				clearTokenData: () => {
-					memoryTokens = null;
-				},
-			};
-
+		const signIn = createTokenAdapter();
 		const isNative = Capacitor.isNativePlatform();
 		const sdk = createSanctumDK({
 			url: SANCTUM_URL,
 			returnTo: isNative ? WALLET_URL : undefined,
 			lifecycleAdapter: isNative ? createNativeLifecycleAdapter() : undefined,
-			tokenDataAdapter,
+			tokenDataAdapter: signIn.adapter,
 		});
 
-		const handoff = { adopted: false, promoting: false };
+		const handoff = { adopted: false, promoting: false, keep: false };
 		let cancelled = false;
 
-		const unsubTokens = sdk.events.onTokensUpdated((tokensData) => {
-			if (profilePubkey && profileTokens) {
-				if (handoff.adopted || handoff.promoting) return;
-				handoff.promoting = true;
-				handleBusy?.(true);
-				promoteProfileSdk(sdk, profilePubkey, profileTokens, handoff, () => cancelled)
-					.then((ready) => {
-						if (ready) return handleSessionReady?.();
-					})
-					.catch((error: unknown) => {
+		const unsubTokens = sdk.events.onTokensUpdated(() => {
+			if (handoff.adopted || handoff.promoting) return;
+			handoff.promoting = true;
+			handoff.keep = true;
+			handleBusy?.(true);
+			void (async () => {
+				try {
+					const result = await installSignInSession({
+						sdk,
+						tokens: signIn,
+						purpose: profilePubkey
+							? { kind: "reauth", profilePubkey }
+							: { kind: "create" },
+						isKnownProfile: (pubkey) => Boolean(store.getState().identitiesRegistry.entities[pubkey]),
+					});
+					handoff.adopted = result.adopted;
+					if (cancelled) return;
+					if (result.status === "different-profile") {
+						throw new Error(DIFFERENT_PROFILE_MESSAGE);
+					}
+					await handleAuthenticated?.(result.pubkey);
+				} catch (error: unknown) {
+					if (!handoff.adopted) {
+						handoff.keep = false;
+						void sdk.destroy();
+					}
+					if (!cancelled) {
 						handleError?.(
 							error instanceof Error ? error.message : "Could not verify Sanctum session",
 						);
-					})
-					.finally(() => {
-						handoff.promoting = false;
-						handleBusy?.(false);
-					});
-				return;
-			}
-
-			void handleTokensUpdated?.(tokensData);
+					}
+				} finally {
+					handoff.promoting = false;
+					handleBusy?.(false);
+				}
+			})();
 		});
 
 		sdk.widget.mount({
@@ -129,11 +102,11 @@ export function SanctumAuthWidget({
 			cancelled = true;
 			unsubTokens();
 			sdk.widget.unmount();
-			if (!handoff.adopted) {
+			if (!handoff.keep && !handoff.adopted) {
 				void sdk.destroy();
 			}
 		};
-	}, [containerId, effectiveTheme, handleBusy, handleError, handleSessionReady, handleTokensUpdated, profilePubkey]);
+	}, [containerId, effectiveTheme, handleAuthenticated, handleBusy, handleError, profilePubkey]);
 
 	return (
 		<div
@@ -142,30 +115,6 @@ export function SanctumAuthWidget({
 		/>
 	);
 }
-
-async function promoteProfileSdk(
-	sdk: SanctumDK,
-	profilePubkey: string,
-	tokens: ReturnType<typeof createProfileTokenAdapter>,
-	handoff: { adopted: boolean },
-	isCancelled: () => boolean,
-): Promise<boolean> {
-	const remoteKey = await sdk.api.getPublicKey();
-	if (isCancelled()) return false;
-	if (remoteKey !== profilePubkey) {
-		await sdk.session.clear();
-		throw new Error(DIFFERENT_PROFILE_MESSAGE);
-	}
-	await tokens.commit();
-	if (isCancelled()) {
-		clearSanctumIdentitySdk(profilePubkey);
-		return false;
-	}
-	adoptSanctumIdentitySdk(profilePubkey, sdk);
-	handoff.adopted = true;
-	return true;
-}
-
 
 function createNativeLifecycleAdapter(): LifecycleAdapter {
 	return {

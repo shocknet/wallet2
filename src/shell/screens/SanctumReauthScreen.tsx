@@ -30,6 +30,7 @@ export function SanctumReauthScreen({
 	const dispatch = useAppDispatch();
 	const [submitting, setSubmitting] = useState(false);
 	const [submitError, setSubmitError] = useState<string | null>(null);
+	const [widgetKey, setWidgetKey] = useState(0);
 	const identity = useAppSelector((state) =>
 		selectIdentityByPubkey(state, runtimeIdentity.pubkey),
 	);
@@ -89,10 +90,14 @@ export function SanctumReauthScreen({
 
 					<div className="w-full relative">
 						<SanctumAuthWidget
+							key={widgetKey}
 							profilePubkey={runtimeIdentity.pubkey}
 							onBusy={setSubmitting}
-							onError={setSubmitError}
-							onSessionReady={() => {
+							onError={(message) => {
+								setSubmitError(message);
+								setWidgetKey((prev) => prev + 1);
+							}}
+							onAuthenticated={() => {
 								setSubmitError(null);
 								return dispatch(completeSanctumReauth());
 							}}

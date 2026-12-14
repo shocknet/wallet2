@@ -2,7 +2,7 @@ import IonicStorageAdapter from "@/storage/redux-persist-ionic-storage-adapter";
 import { identityModule } from "@/State/scoped/backups/identity/slice";
 import { sourcesModule } from "@/State/scoped/backups/sources/slice";
 import { beaconsModule, getLegacyScopedBeaconsPersistKey } from "@/State/scoped/beacons/slice";
-import { removePendingV0Identity } from "@/shell/migrations/secureIdentities/pendingV0";
+import { removePendingV0Identity } from "@/shell/migrations/secureIdentities/resume/pendingBag";
 import {
 	deleteLocalPrivateKey,
 	deleteWrappedDataKeyCiphertext,

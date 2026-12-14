@@ -1,6 +1,4 @@
-import { NOSTR_PRIVATE_KEY_STORAGE_KEY } from "@/constants";
-import { generateSecretKey, nip19 } from "nostr-tools";
-import { Buffer } from 'buffer'
+import { nip19 } from "nostr-tools";
 
 export function parseNprofile(nprofile: string) {
 	const { type, data } = nip19.decode(nprofile)
@@ -11,15 +9,4 @@ export function parseNprofile(nprofile: string) {
 	const dataBox = JSON.parse(dataString);
 
 	return dataBox as nip19.ProfilePointer;
-}
-
-
-export function getNostrPrivateKey() {
-	return localStorage.getItem(NOSTR_PRIVATE_KEY_STORAGE_KEY)
-}
-
-export function setNostrPrivateKey(nsec?: string) {
-	const key = nsec ? nsec : Buffer.from(generateSecretKey()).toString('hex')
-	localStorage.setItem(NOSTR_PRIVATE_KEY_STORAGE_KEY, key)
-	return key;
 }

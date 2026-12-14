@@ -1,4 +1,5 @@
 import { AesGcmEnvelopeWithSalt } from "@/lib/aesGcm";
+import type { SourceDocV0 } from "@/State/scoped/backups/sources/schema";
 
 export enum IdentityType {
 	LOCAL_KEY = "LOCAL_KEYS_IDENTITY",
@@ -34,11 +35,14 @@ export type LocalPrivateKeyStorage =
 		encryptedPrivkey: AesGcmEnvelopeWithSalt;
 	};
 
+export type PendingSourceDoc = SourceDocV0 & { vanity_name?: string };
+
 export interface IdentityBase {
 	pubkey: string;
 	label: string;
 	createdAt: number;
 	lastUsedAt?: number;
+	pendingSourceDocs?: PendingSourceDoc[];
 }
 
 export interface IdentityKeys extends IdentityBase {
