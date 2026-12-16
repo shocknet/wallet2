@@ -85,6 +85,14 @@ export function getFrequency(rules: DebitRule[]): FrequencyRule | null {
 	return null;
 }
 
+export function sameDebitFrequency(previous: FrequencyRule | null, next: FrequencyRule | null) {
+	if (previous === next) return true;
+	if (previous === null || next === null) return false;
+	return previous.amount === next.amount
+		&& previous.interval === next.interval
+		&& previous.number_of_intervals === next.number_of_intervals;
+}
+
 export function getExpiresAtUnix(rules: DebitRule[]): number | null {
 	for (const item of rules) {
 		if (item.rule.type === DebitRule_rule_type.EXPIRATION_RULE) {
@@ -92,6 +100,29 @@ export function getExpiresAtUnix(rules: DebitRule[]): number | null {
 		}
 	}
 	return null;
+}
+
+export type DebitLimits = {
+	frequency: FrequencyRule | null;
+	expiresAtUnix: number | null;
+};
+
+export function limitsFromRules(rules: DebitRule[]): DebitLimits {
+	return {
+		frequency: getFrequency(rules),
+		expiresAtUnix: getExpiresAtUnix(rules),
+	};
+}
+
+export function rulesFromLimits(limits: DebitLimits): DebitRule[] {
+	let rules: DebitRule[] = [];
+	if (limits.frequency !== null) {
+		rules = upsertFrequency(rules, limits.frequency);
+	}
+	if (limits.expiresAtUnix !== null) {
+		rules = upsertExpiry(rules, limits.expiresAtUnix);
+	}
+	return rules;
 }
 
 export function withoutRuleType(rules: DebitRule[], type: DebitRule_rule_type): DebitRule[] {
