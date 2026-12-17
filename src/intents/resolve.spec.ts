@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { InputClassification } from "@/lib/types/parse";
-import type { ParsedLnurlWithdrawInput, ParsedNprofileInput } from "@/lib/types/parse";
+import type { ParsedLnurlWithdrawInput, ParsedNdebitInput, ParsedNprofileInput } from "@/lib/types/parse";
 import {
 	addSourceQueryExtras,
 	intentFromParsed,
@@ -29,6 +29,36 @@ describe("intentFromParsed", () => {
 			data: "lnurl1",
 		} as ParsedLnurlWithdrawInput;
 		expect(intentFromParsed(parsed)).toEqual({ kind: "sweep", parsed });
+	});
+
+	it("maps session ndebit with k1 and amount to sweep", () => {
+		const parsed: ParsedNdebitInput = {
+			type: InputClassification.NDEBIT,
+			data: "ndebit1",
+			ndebit: {
+				pubkey: "pk",
+				relay: "wss://relay.example",
+				pointer: "atm_1",
+				k1: "01".repeat(32),
+				amount: 5000,
+			},
+		};
+		expect(intentFromParsed(parsed)).toEqual({ kind: "sweep", parsed });
+	});
+
+	it("does not map static or amountless ndebit to an intent", () => {
+		const staticNdebit: ParsedNdebitInput = {
+			type: InputClassification.NDEBIT,
+			data: "ndebit1",
+			ndebit: { pubkey: "pk", relay: "wss://relay.example", pointer: "store" },
+		};
+		const noAmountSession: ParsedNdebitInput = {
+			type: InputClassification.NDEBIT,
+			data: "ndebit1",
+			ndebit: { pubkey: "pk", relay: "wss://relay.example", k1: "01".repeat(32) },
+		};
+		expect(intentFromParsed(staticNdebit)).toBeNull();
+		expect(intentFromParsed(noAmountSession)).toBeNull();
 	});
 
 	it("maps nprofile to add-source without invite copy", () => {

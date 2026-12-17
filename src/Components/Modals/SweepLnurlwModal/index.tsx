@@ -17,20 +17,32 @@ import {
 	type OverlayChoice,
 	type OverlayOptions,
 } from "@/overlay";
-import { formatSatoshi } from "@/lib/units";
-import type { ParsedLnurlWithdrawInput } from "@/lib/types/parse";
+import { formatSatoshi, satoshi } from "@/lib/units";
+import { InputClassification } from "@/lib/types/parse";
+import type { SweepParsedInput } from "@/intents/types";
 import { createNostrInvoice } from "@/Api/helpers";
 import { requestLnurlWithdraw } from "@/lib/lnurl/withdraw";
+import { claimSessionNdebit } from "@/lib/ndebit";
 import { useToast } from "@/lib/contexts/useToast";
 
 
 export type SweepLnurlwOptions = {
-	parsed: ParsedLnurlWithdrawInput;
+	parsed: SweepParsedInput;
 };
 
 type SweepLnurlwDialogProps = SweepLnurlwOptions & {
 	dismiss: Dismiss<OverlayChoice>;
 };
+
+function sweepAmountSats(parsed: SweepParsedInput) {
+	if (parsed.type === InputClassification.NDEBIT) {
+		if (!parsed.ndebit.amount) {
+			throw new Error("Session ndebit is missing amount");
+		}
+		return satoshi(parsed.ndebit.amount);
+	}
+	return parsed.max;
+}
 
 function SweepLnurlwDialog({ parsed, dismiss }: SweepLnurlwDialogProps) {
 	const { sourceId, setOverrideSourceId } = useSourceSelection();
@@ -40,27 +52,33 @@ function SweepLnurlwDialog({ parsed, dismiss }: SweepLnurlwDialogProps) {
 	const [presentLoading, dismissLoading] = useIonLoading();
 
 	const [busy, setBusy] = useState(false);
+	const isNdebit = parsed.type === InputClassification.NDEBIT;
+	const amountSats = sweepAmountSats(parsed);
 
 	const handleSweep = async () => {
 		if (busy) return;
 		setBusy(true);
 		try {
-			await presentLoading({ message: "Sweeping…" });
+			await presentLoading({ message: isNdebit ? "Claiming…" : "Sweeping…" });
 			const parsedInvoice = await createNostrInvoice(
 				{ pubkey: source.lpk, relays: source.relays },
 				source.keys,
-				parsed.max,
+				amountSats,
 			);
-			await requestLnurlWithdraw({
-				lnurl: parsed.data,
-				invoice: parsedInvoice.data,
-				amountSats: parsed.max,
-				passedParams: parsed,
-			});
+			if (parsed.type === InputClassification.NDEBIT) {
+				await claimSessionNdebit(parsed.ndebit, source.keys, parsedInvoice.data);
+			} else {
+				await requestLnurlWithdraw({
+					lnurl: parsed.data,
+					invoice: parsedInvoice.data,
+					amountSats,
+					passedParams: parsed,
+				});
+			}
 			dismiss({ role: "confirm" });
 		} catch (err: unknown) {
 			showToast({
-				message: err instanceof Error ? err.message : "An error occured while sweeping lnurl-w",
+				message: err instanceof Error ? err.message : "An error occured while sweeping",
 				color: "danger",
 			});
 		} finally {
@@ -75,7 +93,7 @@ function SweepLnurlwDialog({ parsed, dismiss }: SweepLnurlwDialogProps) {
 				<IonToolbar>
 					<IonTitle>
 						<IonText className="text-secondary text-lg text-weight-high">
-							Sweep LNURL-W
+							{isNdebit ? "Claim CLINK Debit" : "Sweep LNURL-W"}
 						</IonText>
 					</IonTitle>
 				</IonToolbar>
@@ -83,13 +101,13 @@ function SweepLnurlwDialog({ parsed, dismiss }: SweepLnurlwDialogProps) {
 
 			<div className="ion-padding bg-[var(--app-surface)]">
 				<IonText className="text-muted">
-					Choose a source to sweep {formatSatoshi(parsed.max)} sats to.
+					Choose a source to {isNdebit ? "claim" : "sweep"} {formatSatoshi(amountSats)} sats to.
 				</IonText>
 				<div className="mt-4">
 					<SourceSelectionView
 						sourceId={source.sourceId}
 						onSourceId={setOverrideSourceId}
-						title="Sweep into"
+						title={isNdebit ? "Claim into" : "Sweep into"}
 						showTapToSwitch={false}
 						nested
 						className="[--background:var(--app-surface-muted)]"
@@ -108,7 +126,7 @@ function SweepLnurlwDialog({ parsed, dismiss }: SweepLnurlwDialogProps) {
 						disabled={busy}
 						onClick={() => void handleSweep()}
 					>
-						Sweep
+						{isNdebit ? "Claim" : "Sweep"}
 					</IonButton>
 				</div>
 			</div>
@@ -126,7 +144,7 @@ const sweepOverlay: OverlayOptions = {
 export function useSweepLnurlwModal() {
 	const { tryPresent } = useOverlayCoordinator();
 
-	return useCallback((parsed: ParsedLnurlWithdrawInput) => {
+	return useCallback((parsed: SweepParsedInput) => {
 		return tryPresent<OverlayChoice>(
 			(dismiss) => <SweepLnurlwDialog parsed={parsed} dismiss={dismiss} />,
 			sweepOverlay,

@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { bytesToHex } from "@noble/hashes/utils";
+import { ndebitEncode } from "@shocknet/clink-sdk";
 import { generateSecretKey, nip19 } from "nostr-tools";
 import { identifyBitcoinInput, parseAs, parsePrivateKey } from "@/lib/parse";
 import { InputClassification } from "@/lib/types/parse";
@@ -46,6 +47,13 @@ describe("identifyBitcoinInput function", () => {
 		const res = identifyBitcoinInput("LIGHTNING:" + nof);
 		expect(res.classification).toBe(InputClassification.NOFFER);
 		expect(res.value).toBe(nof);
+	});
+
+	it("NDEBIT: lowercased payload, no scheme", () => {
+		const ndebit = "ndebit1" + "x".repeat(16);
+		const res = identifyBitcoinInput("LIGHTNING:" + ndebit.toUpperCase());
+		expect(res.classification).toBe(InputClassification.NDEBIT);
+		expect(res.value).toBe(ndebit);
 	});
 
 	it("NPROFILE: lowercased nprofile with token, returned with token", () => {
@@ -121,6 +129,21 @@ describe("parseAs", () => {
 		await expect(
 			parseAs(REAL_INVOICE.bolt11, InputClassification.LN_INVOICE, satoshi(1)),
 		).rejects.toThrow("Amount mismatch");
+	});
+
+	it("parses a session ndebit with k1 and amount (TLV 4)", async () => {
+		const k1 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+		const encoded = ndebitEncode({
+			pubkey: "71b70bace4867c80be6b083d449c37486f33790df0ea4bbe6e9ce617bee34b66",
+			relay: "wss://relay.example.com",
+			pointer: "atm_1",
+			k1,
+			amount: 5000,
+		});
+		const parsed = await parseAs(encoded, InputClassification.NDEBIT);
+		expect(parsed.type).toBe(InputClassification.NDEBIT);
+		expect(parsed.ndebit.k1).toBe(k1);
+		expect(parsed.ndebit.amount).toBe(5000);
 	});
 });
 

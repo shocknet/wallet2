@@ -1,4 +1,5 @@
 
+import { decodeNdebit } from "./decodeNdebit";
 import { decodeNoffer } from "./decodeNoffer";
 import { InputClassification, ParsedInput } from "./types/parse";
 import { requestLnurlServiceParams } from "./lnurl/get";
@@ -11,6 +12,7 @@ import {
 	LNURL_REGEX,
 	BITCOIN_ADDRESS_REGEX,
 	NOFFER_REGEX,
+	NDEBIT_REGEX,
 	BITCOIN_ADDRESS_BASE58_REGEX,
 	NPROFILE_WITH_TOKEN_REGEX,
 	LN_ADDRESS_REGEX,
@@ -74,6 +76,7 @@ const VALIDATORS: Validator[] = [
 		type: InputClassification.LN_ADDRESS, test: (s) => matchBech32(LN_ADDRESS_REGEX, s, InputClassification.LN_ADDRESS),
 	},
 	{ type: InputClassification.NOFFER, test: (s) => matchBech32(NOFFER_REGEX, s, InputClassification.NOFFER) },
+	{ type: InputClassification.NDEBIT, test: (s) => matchBech32(NDEBIT_REGEX, s, InputClassification.NDEBIT) },
 	{
 		type: InputClassification.NPROFILE, test: (s) => {
 			const m = s.match(NPROFILE_WITH_TOKEN_REGEX);
@@ -189,6 +192,14 @@ export async function parseBitcoinInput(
 				type: InputClassification.NOFFER,
 				data: input,
 				noffer: decoded,
+			}
+		}
+		case InputClassification.NDEBIT: {
+			const decoded = decodeNdebit(input);
+			return {
+				type: InputClassification.NDEBIT,
+				data: input,
+				ndebit: decoded,
 			}
 		}
 		case InputClassification.NPROFILE: {

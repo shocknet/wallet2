@@ -1,5 +1,7 @@
-import type { ParsedLnurlWithdrawInput, ParsedNprofileInput } from "@/lib/types/parse";
+import type { ParsedLnurlWithdrawInput, ParsedNdebitInput, ParsedNprofileInput } from "@/lib/types/parse";
 import type { SendParsedInput } from "@/Pages/Send/nav";
+
+export type SweepParsedInput = ParsedLnurlWithdrawInput | ParsedNdebitInput;
 
 type IntentBase = {
 	id: string;
@@ -19,7 +21,7 @@ export type AddSourceIntent = IntentBase & {
 
 export type SweepIntent = IntentBase & {
 	kind: "sweep";
-	parsed: ParsedLnurlWithdrawInput;
+	parsed: SweepParsedInput;
 };
 
 export type SendIntent = IntentBase & {

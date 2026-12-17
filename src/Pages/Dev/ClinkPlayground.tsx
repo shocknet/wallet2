@@ -307,11 +307,14 @@ export default function ClinkPlayground() {
 								onClick={() =>
 									void run("Ndebit pay invoice", async () => {
 										const sdk = sdkFromDecoded();
+										const k1 = !("error" in decoded) && decoded.type === "ndebit" ? decoded.data.k1 : undefined;
+										const decodedAmount = !("error" in decoded) && decoded.type === "ndebit" ? decoded.data.amount : undefined;
 										return sdk.Ndebit(
 											newNdebitPaymentRequest(
 												bolt11.trim(),
-												amountSats || undefined,
+												amountSats || decodedAmount || undefined,
 												pointerFromDecoded(),
+												k1,
 											),
 										);
 									})
