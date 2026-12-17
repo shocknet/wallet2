@@ -72,6 +72,9 @@ export function intentFromParsed(parsed: ParsedInput): AppIntentInput | null {
 	if (parsed.type === InputClassification.LNURL_WITHDRAW) {
 		return { kind: "sweep", parsed };
 	}
+	if (parsed.type === InputClassification.NDEBIT && parsed.ndebit.k1 && parsed.ndebit.amount) {
+		return { kind: "sweep", parsed };
+	}
 	if (parsed.type === InputClassification.NPROFILE) {
 		return { kind: "add-source", nprofile: parsed };
 	}

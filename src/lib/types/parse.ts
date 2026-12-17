@@ -1,6 +1,6 @@
 import { LnurlPayServiceResponse, LnurlWithdrawServiceResponse } from "./lnurl";
 import { Satoshi } from "./units";
-import { OfferPointer } from "@shocknet/clink-sdk";
+import { DebitPointer, OfferPointer } from "@shocknet/clink-sdk";
 
 
 
@@ -13,6 +13,7 @@ export enum InputClassification {
 	LN_ADDRESS = "Lightning address",
 	UNKNOWN = "NO_IDEA",
 	NOFFER = "Noffer",
+	NDEBIT = "Ndebit",
 	NPROFILE = "NProfile"
 }
 
@@ -49,6 +50,10 @@ export type ParsedNofferInput = ParsedInputBase & {
 	type: InputClassification.NOFFER;
 	noffer: OfferPointer;
 }
+export type ParsedNdebitInput = ParsedInputBase & {
+	type: InputClassification.NDEBIT;
+	ndebit: DebitPointer;
+}
 export interface ParsedUnknownInput extends ParsedInputBase {
 	type: InputClassification.UNKNOWN;
 }
@@ -60,6 +65,7 @@ export type ParsedInput =
 	| ParsedBitcoinAddressInput
 	| ParsedLightningAddressInput
 	| ParsedNofferInput
+	| ParsedNdebitInput
 	| ParsedUnknownInput
 	| ParsedNprofileInput;
 
