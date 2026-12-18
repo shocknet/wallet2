@@ -1,120 +1,108 @@
-import { PayloadAction, createSlice } from '@reduxjs/toolkit';
-import loadInitialState, { MigrationFunction, applyMigrations, getStateAndVersion } from './migrations';
-import { BackupAction } from '../types';
-import { syncRedux } from '../thunks/syncRedux';
-type FeeOptions = "asap" | "avg" | "eco" | ""
-type FiatCurrencyUrl = {
-  url: string
-  symbol?: string
-  currency: string
-}
-export interface PrefsInterface {
-  mempoolUrl: string
-  FiatUnit: FiatCurrencyUrl
-  selected: FeeOptions
-  debugMode?: boolean
-}
+import { PayloadAction, createSlice } from "@reduxjs/toolkit";
+import {
+  createMigrate,
+  persistReducer,
+  type PersistMigrate,
+  type Storage,
+} from "redux-persist";
 
-export const storageKey = "prefs"
-export const VERSION = 2;
-export const migrations: Record<number, MigrationFunction<PrefsInterface>> = {
-  // the Fiaturl to FiatUni migration
-  1: (state) => {
-    console.log("running migration v1 of prefs")
-    if (state.Fiaturl) {
-      const { Fiaturl, ...rest } = state;
-      return { ...rest, FiatUnit: Fiaturl };
-    } else {
-      return state
-    }
-  },
-  // Neither Fiaturl or FiatUnit existing at all migration
-  2: (state) => {
-    if (!state.FiatUnit) {
-      state.FiatUnit = { url: "https://rates.shockwallet.app/v2/prices/BTC-USD/spot", symbol: "$", currency: "USD" };
-      return state;
-    }
-    return state;
-  }
+type FeeOptions = "asap" | "avg" | "eco" | "";
+type FiatCurrencyUrl = {
+  url: string;
+  symbol?: string;
+  currency: string;
 };
 
-
-
-export const mergeLogic = (serialLocal: string, serialRemote: string): { data: string, actions: BackupAction[] } => {
-  /* const local = JSON.parse(serialLocal) as PrefsInterface
-  const remote = JSON.parse(serialRemote) */
-  const local = getStateAndVersion(serialLocal);
-  const remote = getStateAndVersion(serialRemote);
-
-  const migratedRemote = applyMigrations(remote.state, remote.version, migrations);
-  const migratedLocal = applyMigrations(local.state, local.version, migrations);
-
-  const actions: BackupAction[] = [];
-
-  const merged: PrefsInterface = {
-    mempoolUrl: migratedLocal.mempoolUrl || migratedRemote.mempoolUrl,
-    FiatUnit: migratedLocal.FiatUnit || migratedRemote.FiatUnit,
-    selected: migratedLocal.selected || migratedRemote.selected,
-    debugMode: migratedLocal.debugMode,
-  }
-  actions.push({
-    type: "prefs/setPrefs",
-    payload: merged
-  })
-  return {
-    data: JSON.stringify({
-      version: VERSION,
-      data: merged
-    }),
-    actions
-  }
+export interface PrefsInterface {
+  mempoolUrl: string;
+  FiatUnit: FiatCurrencyUrl;
+  selected: FeeOptions;
 }
 
 
+const LEGACY_PREFS_STORAGE_KEY = "prefs";
+export const prefsPersistKey = "prefs-storage";
 
-const update = (value: PrefsInterface) => {
-  const stateToSave = {
-    version: VERSION,
-    data: value,
-  };
-  localStorage.setItem(storageKey, JSON.stringify(stateToSave));
-}
+const defaultFiatUnit: FiatCurrencyUrl = {
+  url: "https://rates.shockwallet.app/v2/prices/BTC-USD/spot",
+  symbol: "$",
+  currency: "USD",
+};
 
+const initialState: PrefsInterface = {
+  mempoolUrl: "",
+  FiatUnit: defaultFiatUnit,
+  selected: "",
+};
 
+const migrations = {
+  1: (state: PrefsInterface): PrefsInterface => {
+    const raw = localStorage.getItem(LEGACY_PREFS_STORAGE_KEY);
+    if (!raw) return state;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      return state;
+    }
+    const record = parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? parsed as Record<string, unknown>
+      : undefined;
+    if (!record) return state;
+    const nested = record.data;
+    const stored = "version" in record && nested && typeof nested === "object" && !Array.isArray(nested)
+      ? nested as Record<string, unknown>
+      : record;
+    const fiatRaw = stored.Fiaturl ?? stored.FiatUnit;
+    let fiat = defaultFiatUnit;
+    if (fiatRaw && typeof fiatRaw === "object" && !Array.isArray(fiatRaw) && typeof (fiatRaw as { url?: unknown }).url === "string") {
+      const fiatRecord = fiatRaw as { url: string; symbol?: unknown; currency?: unknown };
+      fiat = {
+        url: fiatRecord.url,
+        symbol: typeof fiatRecord.symbol === "string" ? fiatRecord.symbol : undefined,
+        currency: typeof fiatRecord.currency === "string" ? fiatRecord.currency : "USD",
+      };
+    }
+    const selected = stored.selected === "asap" || stored.selected === "avg" || stored.selected === "eco" || stored.selected === ""
+      ? stored.selected
+      : "";
+    localStorage.removeItem(LEGACY_PREFS_STORAGE_KEY);
+    return {
+      mempoolUrl: typeof stored.mempoolUrl === "string" ? stored.mempoolUrl : "",
+      FiatUnit: fiat,
+      selected,
+    };
+  },
+};
 
-const initialState: PrefsInterface = loadInitialState(
-  storageKey,
-  '{"selected":"","mempoolUrl":"", "FiatUnit": {"url": "https://rates.shockwallet.app/v2/prices/BTC-USD/spot", "symbol": "$", "currency": "USD"}}',
-  migrations,
-  update
-);
+const migratePrefs: PersistMigrate = (state, currentVersion) => {
+  if (!state) return Promise.resolve(migrations[1](initialState));
+  // @ts-expect-error redux-persist typing issue
+  return createMigrate(migrations, { debug: false })(state, currentVersion);
+};
 
-const prefsSlice = createSlice({
-  name: storageKey,
+export const prefsSlice = createSlice({
+  name: "prefs",
   initialState,
   reducers: {
     setPrefs: (state, action: PayloadAction<PrefsInterface>) => {
       state.mempoolUrl = action.payload.mempoolUrl;
-      state.FiatUnit = action.payload.FiatUnit
-      state.selected = action.payload.selected
-      update(state)
-    },
-    setDebugMode: (state, action: PayloadAction<boolean>) => {
-      state.debugMode = action.payload
-      update(state)
+      state.FiatUnit = action.payload.FiatUnit;
+      state.selected = action.payload.selected;
     },
   },
-  extraReducers: (builder) => {
-    builder.addCase(syncRedux, () => {
-      return loadInitialState(
-        storageKey,
-        '{"selected":"","mempoolUrl":"", "FiatUnit": {"url": "https://rates.shockwallet.app/v2/prices/BTC-USD/spot", "symbol": "$", "currency": "USD"}}',
-        migrations,
-        update
-      );
-    })
-  }
 });
 
-export const { setPrefs, setDebugMode } = prefsSlice.actions;
-export default prefsSlice.reducer;
+export const { setPrefs } = prefsSlice.actions;
+
+export function createPrefsReducer(storage: Storage) {
+  return persistReducer(
+    {
+      key: prefsPersistKey,
+      storage,
+      version: 1,
+      migrate: migratePrefs,
+    },
+    prefsSlice.reducer,
+  );
+}

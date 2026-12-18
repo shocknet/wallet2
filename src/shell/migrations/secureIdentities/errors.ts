@@ -1,60 +1,29 @@
-export type SecureIdentitiesMigrationErrorCode =
-	| "local-key-mismatch"
-	| "sanctum-pubkey-mismatch"
-	| "sanctum-token-missing"
-	| "sanctum-upgrade-failed"
-	| "sanctum-upgrade-network-failed"
-	| "extension-unavailable"
-	| "extension-profile-mismatch"
-	| "scoped-encrypt-failed"
-	| "wrap-data-key-failed"
-	| "unsupported-identity"
-	| "storage-failed"
-	| "unknown";
-
-export type SecureIdentitiesRepairAction = "retry" | "continue-fresh";
+export type SecureIdentitiesRepairAction = "retry" | "drop";
 
 export type SecureIdentitiesMigrationFailure = {
 	migration: "secure-identities-migration";
-	code: SecureIdentitiesMigrationErrorCode;
+	title: string;
 	message: string;
-	repairActions: SecureIdentitiesRepairAction[];
+	detail?: string;
 	pubkey: string;
+	repairActions: SecureIdentitiesRepairAction[];
 };
 
 export class SecureIdentitiesMigrationError extends Error {
 	readonly name = "SecureIdentitiesMigrationError";
 
 	constructor(
-		readonly code: SecureIdentitiesMigrationErrorCode,
+		readonly title: string,
 		message: string,
 		readonly pubkey: string,
-		options?: { cause?: unknown },
+		readonly repairActions: readonly SecureIdentitiesRepairAction[],
+		options?: { detail?: string; cause?: unknown },
 	) {
 		super(message, options);
+		this.detail = options?.detail;
 	}
-}
 
-function repairActionsForCode(
-	code: SecureIdentitiesMigrationErrorCode,
-): SecureIdentitiesRepairAction[] {
-	switch (code) {
-		case "sanctum-upgrade-network-failed":
-		case "extension-unavailable":
-		case "storage-failed":
-		case "scoped-encrypt-failed":
-		case "wrap-data-key-failed":
-			return ["retry"];
-		case "local-key-mismatch":
-		case "sanctum-pubkey-mismatch":
-		case "sanctum-token-missing":
-		case "unsupported-identity":
-			return ["continue-fresh"];
-		case "extension-profile-mismatch":
-		case "sanctum-upgrade-failed":
-		default:
-			return ["retry", "continue-fresh"];
-	}
+	readonly detail?: string;
 }
 
 export function toSecureIdentitiesMigrationFailure(
@@ -62,12 +31,14 @@ export function toSecureIdentitiesMigrationFailure(
 	fallbackPubkey = "",
 ): SecureIdentitiesMigrationFailure {
 	if (error instanceof SecureIdentitiesMigrationError) {
+		const pubkey = error.pubkey || fallbackPubkey;
 		return {
 			migration: "secure-identities-migration",
-			code: error.code,
+			title: error.title,
 			message: error.message,
-			repairActions: repairActionsForCode(error.code),
-			pubkey: error.pubkey,
+			detail: error.detail,
+			pubkey,
+			repairActions: repairActionsFor(pubkey, error.repairActions),
 		};
 	}
 
@@ -75,9 +46,19 @@ export function toSecureIdentitiesMigrationFailure(
 
 	return {
 		migration: "secure-identities-migration",
-		code: "unknown",
+		title: "Identity upgrade failed",
 		message: message || "an unknown error occurred",
-		repairActions: repairActionsForCode("unknown"),
 		pubkey: fallbackPubkey,
+		repairActions: repairActionsFor(fallbackPubkey, ["retry", "drop"]),
 	};
+}
+
+function repairActionsFor(
+	pubkey: string,
+	actions: readonly SecureIdentitiesRepairAction[],
+): SecureIdentitiesRepairAction[] {
+	const available = pubkey
+		? [...actions]
+		: actions.filter((action) => action !== "drop");
+	return available.length > 0 ? available : ["retry"];
 }

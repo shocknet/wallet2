@@ -1,5 +1,5 @@
 import { nip19 } from "nostr-tools";
-import { normalizeWsUrl } from "./url";
+import { WsUrlSchema } from "@/lib/urlZod";
 
 const RELEASE_DEPRECATED_BOOTSTRAP_PUBKEY = "76ed45f00cea7bac59d8d0b7d204848f5319d7b96c140ffb6fcbaaab0a13d44e";
 const RELEASE_DEPRECATED_BOOTSTRAP_NPUB = nip19.npubEncode(RELEASE_DEPRECATED_BOOTSTRAP_PUBKEY);
@@ -31,10 +31,10 @@ function getBootstrapMigration() {
 	}
 	if (target.type !== "nprofile" || target.data.pubkey === deprecatedPubkey ||
 		isDeprecatedBootstrapKey(target.data.pubkey) ||
-		!target.data.relays?.length || target.data.relays.some(relay => !/^wss?:\/\//.test(relay))) {
+		!target.data.relays?.length || target.data.relays.some(relay => !WsUrlSchema.safeParse(relay).success)) {
 		throw new Error("VITE_BOOTSTRAP_MIGRATION must point to a different nprofile with valid relay URLs");
 	}
-	return { from: source.data, pubkey: target.data.pubkey, relays: target.data.relays.map(normalizeWsUrl) };
+	return { from: source.data, pubkey: target.data.pubkey, relays: target.data.relays.map(relay => WsUrlSchema.parse(relay)) };
 }
 
 export const bootstrapMigration = getBootstrapMigration();

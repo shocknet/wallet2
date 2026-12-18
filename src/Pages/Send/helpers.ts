@@ -33,16 +33,20 @@ export function pickSourceCoveringAmount(
 	return favorite ?? covering[0];
 }
 
-// Send ignores chain addresses and nprofiles
+// Send ignores chain addresses, ndebits, and nprofiles
 // note: chain addresses will be allowed in the future
 export const SEND_DISALLOWED_CLASSIFICATIONS = [
 	InputClassification.BITCOIN_ADDRESS,
+	InputClassification.NDEBIT,
 	InputClassification.NPROFILE,
 ] as const;
 
 export function validateSendRecipient(parsed: ParsedInput): string | null {
 	if (parsed.type === InputClassification.LNURL_WITHDRAW) {
 		return "Lnurl cannot be a lnurl-withdraw";
+	}
+	if (parsed.type === InputClassification.NDEBIT) {
+		return "Ndebit is not a payment destination";
 	}
 	if (parsed.type === InputClassification.LN_INVOICE && !parsed.amount) {
 		return "Zero value invoices are not supported";

@@ -39,20 +39,13 @@ export const selectPendingIntent = (
 	state: RootState,
 ) => state.shell.pendingIntent;
 
-const selectReadyActiveIdentity = (s: RootState) => {
-	const runtime = selectActiveIdentityRuntime(s);
-	if (!runtime) return null;
-	if (s.scoped?.identity && s.scoped.identity.draft === undefined) return null;
-	return runtime;
-};
-
 export const selectShellSnapshot = createSelector(
 	[
 		selectMigrationStatus,
 		selectStartupStatus,
 		selectIdentitySession,
 		selectIdentityCount,
-		selectReadyActiveIdentity
+		selectActiveIdentityRuntime
 	],
 	(
 		migration,

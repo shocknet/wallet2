@@ -1,11 +1,14 @@
 import { getBootstrapMigrationTarget, isDeprecatedBootstrapKey } from "@/lib/bootstrapRotation";
 import type { SourceDocV0 } from "./schema";
 import type { SourcesState } from "./state";
+import { WsUrlSchema } from "@/lib/urlZod";
+import { newflag } from "@/State/sync/lww";
+import { getDeviceId } from "@/constants";
 
 function mergeRotatedRelayFlag(doc: SourceDocV0, relay: string) {
-	const existing = doc.relays[relay] ?? doc.relays[`${relay}/`];
+	const existing = doc.relays[WsUrlSchema.parse(relay)];
 	if (existing?.present) return existing;
-	return { present: true, clock: { v: 0, by: doc.keys.publicKey } };
+	return newflag(true, getDeviceId());
 }
 
 export function rotateBootstrapSource(doc: SourceDocV0): SourceDocV0 {

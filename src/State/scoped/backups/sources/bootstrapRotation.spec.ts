@@ -4,11 +4,12 @@ import { persistStore } from "redux-persist";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mockNostrLayer } from "@tests/support/mockNostrLayer";
 import type { AppThunkDispatch } from "@/State/store/store";
+import { WsUrlSchema } from "@/lib/urlZod";
 
 const retired = "76ed45f00cea7bac59d8d0b7d204848f5319d7b96c140ffb6fcbaaab0a13d44e";
 const retiredNpub = nip19.npubEncode(retired);
 const replacement = getPublicKey(generateSecretKey());
-const relay = "wss://replacement.example";
+const relay = WsUrlSchema.parse("wss://replacement.shock.network");
 const replacementProfile = nip19.nprofileEncode({ pubkey: replacement, relays: [relay] });
 
 beforeEach(() => {
@@ -252,20 +253,20 @@ describe("bootstrap key rotation", () => {
 	});
 
 	it("retargets a pre-identity wallet backup imported by the legacy migration", async () => {
-		const { parseLegacyPayTo } = await import("@/shell/migrations/deviceToIdentities/legacySourceSchema");
-		const { migrateLegacySourcesToDocs } = await import("@/shell/migrations/deviceToIdentities/legacySources");
+		const { normalizeLegacySource } = await import("@/shell/migrations/deviceToIdentities/legacySources/legacyMigration");
+		const { migrateToDocs } = await import("@/shell/migrations/deviceToIdentities/legacySources/migrateToDocs");
 		const { sourcesSlice, sourcesActions } = await import("./slice");
 		const { createTestSource } = await import("@tests/support/sourcesHelpers");
 		const existing = createTestSource({ lpk: retired });
-		const legacy = parseLegacyPayTo("legacy-index", {
+		const legacy = normalizeLegacySource("payTo", {
 			pasteField: nip19.nprofileEncode({ pubkey: retired, relays: ["wss://old.example"] }),
 			pubSource: true,
 			keys: existing.keys,
 			label: "Bootstrap",
 			vanityName: "alice@shockwallet.app",
-		});
-		if (!legacy.ok) throw new Error(legacy.reason);
-		const [draft] = migrateLegacySourcesToDocs([legacy.source]);
+		}, undefined);
+		if (!legacy) throw new Error("legacy payTo did not normalize");
+		const [draft] = migrateToDocs([legacy]);
 		const state = sourcesSlice.reducer(undefined, sourcesActions._createDraftDoc({ sourceId: draft.source_id, draft }));
 		expect(state.docs.ids).toEqual([existing.id]);
 		expect(state.docs.entities[existing.id]!.draft).toMatchObject({ lpk: replacement, keys: existing.keys });
@@ -302,7 +303,7 @@ describe("bootstrap key rotation", () => {
 
 	it("creates new bootstrap sources from the configured white-label provider", async () => {
 		const customPubkey = getPublicKey(generateSecretKey());
-		const customRelay = "wss://white-label.example";
+		const customRelay = WsUrlSchema.parse("wss://white-label.com");
 		vi.stubEnv("VITE_NOSTR_PUB_DESTINATION", customPubkey);
 		vi.stubEnv("VITE_NOSTR_RELAYS", customRelay);
 		const { addBootstrapSource } = await import("./thunks");

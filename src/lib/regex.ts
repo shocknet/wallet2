@@ -39,6 +39,11 @@ export const NOFFER_REGEX = new RegExp(
 	"i"
 );
 
+export const NDEBIT_REGEX = new RegExp(
+	`^${LIGHTNING_SCHEME}(ndebit1${BECH32_DATA}+)`,
+	"i"
+);
+
 export const NPROFILE_WITH_TOKEN_REGEX = new RegExp(
 	`^${NOSTR_SCHEME}(nprofile1${BECH32_DATA}+)(?::([A-Za-z0-9._~-]+))?$`,
 	"i"

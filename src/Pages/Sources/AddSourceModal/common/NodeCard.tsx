@@ -2,10 +2,17 @@ import { IonSkeletonText } from "@ionic/react";
 import { Avatar } from "@/Components/Avatar";
 import { BeaconReachabilityHint } from "@/Components/Source/SourceReachabilityHint";
 import type { ParsedNprofileInput } from "@/lib/types/parse";
-import { useBeaconDiscovery } from "@/Hooks/useBeaconDiscovery";
+import { useBeaconDiscovery, type BeaconDiscovery } from "@/Hooks/useBeaconDiscovery";
 
-export function NodeCard({ parsed }: { parsed: ParsedNprofileInput }) {
-	const beacon = useBeaconDiscovery(parsed);
+export function NodeCard({
+	parsed,
+	beacon: providedBeacon,
+}: {
+	parsed: ParsedNprofileInput;
+	beacon?: BeaconDiscovery;
+}) {
+	const discoveredBeacon = useBeaconDiscovery(providedBeacon ? null : parsed);
+	const beacon = providedBeacon ?? discoveredBeacon;
 	const lookingUp = beacon.health === "warmingUp";
 	const name = beacon.data?.name.trim() || null;
 	const avatarUrl = beacon.data?.avatarUrl;

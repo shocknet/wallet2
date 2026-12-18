@@ -1,4 +1,5 @@
 
+import { decodeNdebit } from "./decodeNdebit";
 import { decodeNoffer } from "./decodeNoffer";
 import { InputClassification, ParsedInput } from "./types/parse";
 import { requestLnurlServiceParams } from "./lnurl/get";
@@ -11,11 +12,14 @@ import {
 	LNURL_REGEX,
 	BITCOIN_ADDRESS_REGEX,
 	NOFFER_REGEX,
+	NDEBIT_REGEX,
 	BITCOIN_ADDRESS_BASE58_REGEX,
 	NPROFILE_WITH_TOKEN_REGEX,
-	LN_ADDRESS_REGEX
+	LN_ADDRESS_REGEX,
+	HexKeySchema
 } from "./regex";
-import { RelayBaseSchema } from "./urlZod";
+import { WsUrlSchema } from "./urlZod";
+import { bytesToHex } from "@noble/hashes/utils";
 
 
 
@@ -72,6 +76,7 @@ const VALIDATORS: Validator[] = [
 		type: InputClassification.LN_ADDRESS, test: (s) => matchBech32(LN_ADDRESS_REGEX, s, InputClassification.LN_ADDRESS),
 	},
 	{ type: InputClassification.NOFFER, test: (s) => matchBech32(NOFFER_REGEX, s, InputClassification.NOFFER) },
+	{ type: InputClassification.NDEBIT, test: (s) => matchBech32(NDEBIT_REGEX, s, InputClassification.NDEBIT) },
 	{
 		type: InputClassification.NPROFILE, test: (s) => {
 			const m = s.match(NPROFILE_WITH_TOKEN_REGEX);
@@ -189,6 +194,14 @@ export async function parseBitcoinInput(
 				noffer: decoded,
 			}
 		}
+		case InputClassification.NDEBIT: {
+			const decoded = decodeNdebit(input);
+			return {
+				type: InputClassification.NDEBIT,
+				data: input,
+				ndebit: decoded,
+			}
+		}
 		case InputClassification.NPROFILE: {
 			const splitted = input.split(":");
 			const nprofile = splitted[0];
@@ -197,7 +210,7 @@ export async function parseBitcoinInput(
 			if (result.type !== "nprofile") throw new Error("Not an nprofile string");
 			if (!result.data.relays) throw new Error("No relays");
 
-			const parseResults = result.data.relays.map(r => RelayBaseSchema.safeParse(r));
+			const parseResults = result.data.relays.map(r => WsUrlSchema.safeParse(r));
 			const relays = parseResults.filter(res => res.success).map(res => res.data!);
 
 			if (relays.length === 0) {
@@ -270,4 +283,27 @@ export async function parseAs<T extends ExpectedClassification>(
 }
 
 
+export function parsePrivateKey(input: string): string | null {
+	let value = input.trim();
+	if (value.toLowerCase().startsWith("nostr:")) {
+		value = value.slice("nostr:".length).trim();
+	}
 
+	if (value.length === 64) {
+		const result = HexKeySchema.safeParse(value);
+		return result.success ? result.data : null;
+	}
+
+	if (!value.toLowerCase().startsWith("nsec")) {
+		return null;
+	}
+
+	try {
+		const decoded = nip19.decode(value.toLowerCase());
+		if (decoded.type !== "nsec") return null;
+
+		return bytesToHex(decoded.data);
+	} catch {
+		return null;
+	}
+}
