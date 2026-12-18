@@ -84,6 +84,7 @@ export type SourceView = {
 	ndebit?: string;
 	noffer?: string;
 	nmanage?: string;
+	canReceiveLightning: boolean;
 };
 
 
@@ -107,6 +108,7 @@ const createSourceView = (
 		ndebit: deprecated ? undefined : m.ndebit,
 		noffer: deprecated ? undefined : m.noffer,
 		nmanage: deprecated ? undefined : m.nmanage,
+		canReceiveLightning: m.canReceiveLightning ?? true,
 		vanityName: m.vanityName,
 		bridgeUrl: d.bridgeUrl.value,
 		beaconStale: beacon.health,

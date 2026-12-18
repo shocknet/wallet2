@@ -12,6 +12,7 @@ import {
 	IonPage,
 	IonSegment,
 	IonSegmentButton,
+	IonSpinner,
 	IonToolbar,
 } from "@ionic/react";
 import {
@@ -49,7 +50,11 @@ type ReceiveSegment =
 function receiveSegment(
 	method: ReceiveMethodId,
 	have: ReceiveHave,
+	canReceiveLightning: boolean,
 ): ReceiveSegment | null {
+	if (!canReceiveLightning && method !== "chain") {
+		return null;
+	}
 	switch (method) {
 		case "ln-address":
 			return have.lnAddress ? { method, value: have.lnAddress, label: "LN address" } : null;
@@ -107,7 +112,7 @@ function ReceiveSource({ sourceId }: { sourceId: string }) {
 		source,
 		createInitialReceiveMethodsState,
 	);
-	const { have, selection } = state;
+	const { have, canReceiveLightning, selection } = state;
 
 	useEffect(() => {
 		fetchRemotePayloads(source, (patch) => {
@@ -115,6 +120,10 @@ function ReceiveSource({ sourceId }: { sourceId: string }) {
 		});
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [source.sourceId]);
+
+	useEffect(() => {
+		dispatch({ type: "setCanReceiveLightning", canReceiveLightning: source.canReceiveLightning });
+	}, [source.canReceiveLightning]);
 
 	const metaNoffer = source.noffer?.trim();
 	const vanityName = source.vanityName?.trim();
@@ -125,7 +134,7 @@ function ReceiveSource({ sourceId }: { sourceId: string }) {
 	}, [metaNoffer, vanityName]);
 
 	const segmentOptions = RECEIVE_TAB_ORDER
-		.map((method) => receiveSegment(method, have))
+		.map((method) => receiveSegment(method, have, canReceiveLightning))
 		.filter((segment): segment is ReceiveSegment => segment !== null);
 
 	const selectMethod = (next: ReceiveMethodId) => {
@@ -148,39 +157,54 @@ function ReceiveSource({ sourceId }: { sourceId: string }) {
 	return (
 		<IonContent className="ion-padding">
 			<div className="flex h-full min-h-0 flex-col gap-4">
-				<div className="mx-auto w-full max-w-lg overflow-hidden rounded-xl wallet-box-shadow">
-					<IonSegment
-						key={methodsKey}
-						mode="ios"
-						value={selection}
-						className="receive-method-tabs"
-						onIonChange={(ev) => {
-							const value = ev.detail.value;
-							if (
-								typeof value !== "string" ||
-								!segmentOptions.some((m) => m.method === value)
-							) {
-								return;
-							}
-							selectMethod(value as ReceiveMethodId);
-						}}
-					>
-						{segmentOptions.map((m) => (
-							<IonSegmentButton
-								key={m.method}
-								mode="ios"
-								value={m.method}
-								layout="icon-top"
-								onClick={m.method === "invoice" ? openInvoice : undefined}
-							>
-								<IonIcon icon={methodIcon(m.method)} aria-hidden />
-								<IonLabel>{m.label}</IonLabel>
-							</IonSegmentButton>
-						))}
-					</IonSegment>
-				</div>
+				{segmentOptions.length > 0 ? (
+					<div className="mx-auto w-full max-w-lg overflow-hidden rounded-xl wallet-box-shadow">
+						<IonSegment
+							key={methodsKey}
+							mode="ios"
+							value={selection}
+							className="receive-method-tabs"
+							onIonChange={(ev) => {
+								const value = ev.detail.value;
+								if (
+									typeof value !== "string" ||
+									!segmentOptions.some((m) => m.method === value)
+								) {
+									return;
+								}
+								selectMethod(value as ReceiveMethodId);
+							}}
+						>
+							{segmentOptions.map((m) => (
+								<IonSegmentButton
+									key={m.method}
+									mode="ios"
+									value={m.method}
+									layout="icon-top"
+									onClick={m.method === "invoice" ? openInvoice : undefined}
+								>
+									<IonIcon icon={methodIcon(m.method)} aria-hidden />
+									<IonLabel>{m.label}</IonLabel>
+								</IonSegmentButton>
+							))}
+						</IonSegment>
+					</div>
+				) : null}
 				<div className="min-h-0 flex-1">
-					{selected?.method === "ln-address" ? (
+					{!canReceiveLightning ? (
+						have.chain ? (
+							<div className="flex flex-col items-center gap-3">
+								<ChainPane value={have.chain} />
+								<p className="m-0 max-w-md px-4 text-center text-sm text-muted">
+									This Pub has no Lightning channels yet. Receive on-chain first.
+								</p>
+							</div>
+						) : (
+							<div className="flex h-40 items-center justify-center">
+								<IonSpinner name="crescent" />
+							</div>
+						)
+					) : selected?.method === "ln-address" ? (
 						<LnAddressPane value={selected.value} />
 					) : selected?.method === "chain" ? (
 						<ChainPane value={selected.value} />
@@ -191,7 +215,7 @@ function ReceiveSource({ sourceId }: { sourceId: string }) {
 					) : null}
 				</div>
 				{
-					selection !== "invoice" && (
+					canReceiveLightning && selection !== "invoice" && (
 						<div className="mx-auto w-full max-w-md">
 
 							<IonButton
