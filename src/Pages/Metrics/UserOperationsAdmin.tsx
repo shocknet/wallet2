@@ -19,13 +19,16 @@ import { useDashboardSource } from "./DashboardSourceContext";
 import { AdminOperationsList } from "./adminOperationDisplay";
 import { formatTableAmount, formatTableTs } from "./metricsDataTable";
 import { PubUpgradeNotice } from "./PubUpgradeNotice";
+import { toast } from "react-toastify";
+import Toast from "@/Components/Toast";
 import {
 	useGetAppsMetricsQuery,
 	useGetUserOperationsFromAdminInfiniteQuery,
 	useGetUsersAdminInfoQuery,
+	useSetUserInvitedMutation,
 } from "./pubDashApi";
 import { useGetPubDashboardCapabilityQuery } from "./pubDashboardCapabilityApi";
-import { appNamesById, isNodeAdmin, trimUserId, UserAppChips, userAppLabels } from "./userAdminDisplay";
+import { appNamesById, isNodeAdmin, isUserInvited, trimUserId, UserAppChips, userAppLabels } from "./userAdminDisplay";
 
 type LocationState = { user?: UserAdminInfo };
 
@@ -40,6 +43,26 @@ export default function UserOperationsAdmin({ match, location }: RouteComponentP
 	const sourceId = source.sourceId;
 	const adminNpub = source.keys.publicKey;
 	const [transferOpen, setTransferOpen] = useState(false);
+	const [invitedOverride, setInvitedOverride] = useState<boolean | null>(null);
+	const [setUserInvited, setUserInvitedState] = useSetUserInvitedMutation();
+	const invited = invitedOverride ?? (userFromState ? isUserInvited(userFromState) : false);
+
+	const handleToggleInvited = async () => {
+		const next = !invited;
+		try {
+			await setUserInvited({ sourceId, user_id: userId, invited: next }).unwrap();
+			setInvitedOverride(next);
+			toast.success(
+				<Toast
+					title="User invite"
+					message={next ? "User granted invite access." : "User invite revoked."}
+				/>,
+			);
+		} catch (e) {
+			const msg = (e as AppApiError).message || "Failed to update user invite";
+			toast.error(<Toast title="User invite" message={msg} />);
+		}
+	};
 	const cap = useGetPubDashboardCapabilityQuery({ sourceId });
 	const needsUpgrade = cap.data === "needs_upgrade";
 	const capPending = !cap.data && (cap.isFetching || !cap.error);
@@ -95,16 +118,36 @@ export default function UserOperationsAdmin({ match, location }: RouteComponentP
 				<>
 					<IonCard>
 						<IonCardHeader>
-							<div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
+							<div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
 								<IonCardTitle>{trimUserId(userId)}</IonCardTitle>
-								<IonButton size="small" fill="outline" onClick={() => setTransferOpen(true)}>
-									Transfer from this user
-								</IonButton>
+								<div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+									<IonButton
+										size="small"
+										fill={invited ? "outline" : "solid"}
+										color={invited ? "medium" : "primary"}
+										disabled={setUserInvitedState.isLoading}
+										onClick={() => void handleToggleInvited()}
+									>
+										{setUserInvitedState.isLoading
+											? "Saving..."
+											: invited
+												? "Revoke invite"
+												: "Grant invite"}
+									</IonButton>
+									<IonButton size="small" fill="outline" onClick={() => setTransferOpen(true)}>
+										Transfer from this user
+									</IonButton>
+								</div>
 							</div>
 						</IonCardHeader>
 						<IonCardContent>
 							{userFromState ? (
-								<UserSummary user={userFromState} names={names} admin={isNodeAdmin(userFromState, adminNpub)} />
+								<UserSummary
+									user={userFromState}
+									names={names}
+									admin={isNodeAdmin(userFromState, adminNpub)}
+									invited={invited}
+								/>
 							) : (
 								<IonText color="medium">User summary unavailable — open from the users list for details.</IonText>
 							)}
@@ -157,7 +200,17 @@ export default function UserOperationsAdmin({ match, location }: RouteComponentP
 	);
 }
 
-function UserSummary({ user, names, admin }: { user: UserAdminInfo; names: Map<string, string>; admin: boolean }) {
+function UserSummary({
+	user,
+	names,
+	admin,
+	invited,
+}: {
+	user: UserAdminInfo;
+	names: Map<string, string>;
+	admin: boolean;
+	invited: boolean;
+}) {
 	const labels = userAppLabels(user, names);
 	return (
 		<div
@@ -180,6 +233,12 @@ function UserSummary({ user, names, admin }: { user: UserAdminInfo; names: Map<s
 					<UserAppChips labels={labels} admin={admin} />
 				</div>
 			)}
+			<div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+				<IonText color="medium">Invite</IonText>
+				{invited
+					? <span className="dash-chip is-owner">Invited</span>
+					: <IonText color="medium">Not invited</IonText>}
+			</div>
 			{user.locked && (
 				<div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
 					<IonText color="medium">Account</IonText>
