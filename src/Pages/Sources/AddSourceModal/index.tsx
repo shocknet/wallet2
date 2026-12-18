@@ -94,13 +94,13 @@ function LockedNprofile({
 			</Wrapper>
 		);
 	}
-	if (fromInviteUrl) {
+	if (fromInviteUrl || parsed.inviteToken) {
 		return (
 			<Wrapper title="Join node invite">
 				<JoinNodeInviteCase
 					parsed={parsed}
 					dismiss={dismiss}
-					inviteToken={invitationToken}
+					inviteToken={invitationToken ?? parsed.inviteToken}
 				/>
 			</Wrapper>
 		);

@@ -6,6 +6,7 @@ import { InputClassification, type ParsedNprofileInput } from "@/lib/types/parse
 import type { Dismiss, OverlayChoice } from "@/overlay";
 import { AddNprofileCase } from "./AddCases/AddNprofileCase";
 import { ConnectAsAdminCase } from "./AddCases/ConnectAsAdminCase";
+import { JoinNodeInviteCase } from "./AddCases/JoinNodeInviteCase";
 
 
 const NPROFILE_ONLY = [InputClassification.NPROFILE];
@@ -50,7 +51,15 @@ export function InputNprofileCase({
 									dismiss={dismiss}
 								/>
 							)
-							: <AddNprofileCase parsed={parsed} dismiss={dismiss} />
+							: parsed.inviteToken
+								? (
+									<JoinNodeInviteCase
+										parsed={parsed}
+										inviteToken={parsed.inviteToken}
+										dismiss={dismiss}
+									/>
+								)
+								: <AddNprofileCase parsed={parsed} dismiss={dismiss} />
 						: (
 							<IonButton fill="clear" onClick={() => dismiss({ role: "cancel" })}>
 								Cancel

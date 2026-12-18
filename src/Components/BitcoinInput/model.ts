@@ -38,11 +38,13 @@ export type BitcoinInputAction =
 	};
 
 export function displayValueForParsed(parsed: ParsedInput): string {
-	if (
-		parsed.type === InputClassification.NPROFILE &&
-		parsed.adminEnrollToken
-	) {
-		return `${parsed.data}:${parsed.adminEnrollToken}`;
+	if (parsed.type === InputClassification.NPROFILE) {
+		if (parsed.adminEnrollToken) {
+			return `${parsed.data}:${parsed.adminEnrollToken}`;
+		}
+		if (parsed.inviteToken) {
+			return `${parsed.data}:inv_${parsed.inviteToken}`;
+		}
 	}
 	return parsed.data;
 }

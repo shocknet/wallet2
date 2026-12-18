@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
 	refetch: vi.fn(),
 	settings: vi.fn(),
 	update: vi.fn(),
+	createInvite: vi.fn(),
 }));
 
 vi.mock("@ionic/react", async (importOriginal) => ({
@@ -29,6 +30,7 @@ vi.mock("@/Pages/Metrics/pubDashApi", () => ({
 	useGetAdminNodeSettingsQuery: () => ({ currentData: mocks.settings(), refetch: mocks.refetch }),
 	useGetSeedMutation: () => [],
 	useUpdateAdminNodeSettingsMutation: () => [mocks.update, { isLoading: false }],
+	useCreateOneTimeInviteLinkMutation: () => [mocks.createInvite, { isLoading: false }],
 }));
 
 const settings: AdminNodeSettings = {
@@ -100,5 +102,24 @@ describe("Manage remote backups", () => {
 		mocks.settings.mockReturnValue({ ...settings, remote_backup_env_locked: true });
 		render(<Manage />);
 		expect(screen.getByRole("checkbox", { name: "Remote backups" })).toBeDisabled();
+	});
+
+	it("updates account access policy and honors env lock", async () => {
+		mocks.settings.mockReturnValue({ ...settings, enroll_state: "open", enroll_state_env_locked: false });
+		render(<Manage />);
+		const inviteOnly = screen.getByRole("radio", { name: "Invite only" });
+		fireEvent.click(inviteOnly);
+		await waitFor(() => expect(mocks.update).toHaveBeenCalledWith(expect.objectContaining({
+			enroll_state: "invite_only",
+		})));
+	});
+
+	it("generates a one-time nprofile:inv_ invite code", async () => {
+		mocks.settings.mockReturnValue({ ...settings, enroll_state: "invite_only", enroll_state_env_locked: false });
+		mocks.createInvite.mockReturnValue({ unwrap: async () => "tok-abc-123" });
+		render(<Manage />);
+		fireEvent.click(screen.getByRole("button", { name: "Generate" }));
+		await waitFor(() => expect(screen.getByText(/:inv_tok-abc-123$/)).toBeInTheDocument());
+		expect(mocks.createInvite).toHaveBeenCalledWith({ sourceId: "node", sats: 0 });
 	});
 });

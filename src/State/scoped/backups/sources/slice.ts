@@ -279,11 +279,12 @@ export const sourcesSlice = createSlice({
 			nmanage: string;
 			topicId: string;
 			canReceiveLightning?: boolean;
+			receiveDisabled?: boolean;
 		}>) {
 			const m = state.metadata.entities[a.payload.sourceId];
 			if (!m) return;
 
-			const { balance, maxWithdrawable, ndebit, noffer, nmanage, topicId, canReceiveLightning } = a.payload;
+			const { balance, maxWithdrawable, ndebit, noffer, nmanage, topicId, canReceiveLightning, receiveDisabled } = a.payload;
 			m.balance = balance;
 			m.maxWithdrable = maxWithdrawable;
 			if (isDeprecatedBootstrapKey(m.lpk)) {
@@ -300,6 +301,11 @@ export const sourcesSlice = createSlice({
 				m.canReceiveLightning = canReceiveLightning;
 			} else {
 				delete m.canReceiveLightning;
+			}
+			if (receiveDisabled !== undefined) {
+				m.receiveDisabled = receiveDisabled;
+			} else {
+				delete m.receiveDisabled;
 			}
 		},
 		/** --------- OPERATIONS HISTORY --------- */

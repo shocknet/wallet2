@@ -112,6 +112,7 @@ export const historySyncerSpec: ListenerSpec<RootState, AppDispatch> = {
 										nmanage: infoRes.nmanage,
 										topicId: infoRes.topic_id,
 										canReceiveLightning: infoRes.can_receive_lightning,
+										receiveDisabled: infoRes.receive_disabled,
 									})
 								);
 							}

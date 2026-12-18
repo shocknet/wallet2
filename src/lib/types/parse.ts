@@ -31,6 +31,7 @@ export interface ParsedInvoiceInput extends ParsedInputBase {
 export interface ParsedNprofileInput extends ParsedInputBase {
 	type: InputClassification.NPROFILE,
 	adminEnrollToken?: string;
+	inviteToken?: string;
 	relays: string[];
 	pubkey: string;
 }

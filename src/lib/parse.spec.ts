@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { bytesToHex } from "@noble/hashes/utils";
 import { ndebitEncode } from "@shocknet/clink-sdk";
 import { generateSecretKey, nip19 } from "nostr-tools";
-import { identifyBitcoinInput, parseAs, parsePrivateKey } from "@/lib/parse";
+import { extractInviteToken, identifyBitcoinInput, parseAs, parsePrivateKey } from "@/lib/parse";
 import { InputClassification } from "@/lib/types/parse";
 import { satoshi } from "@/lib/units";
 
@@ -169,5 +169,32 @@ describe("parsePrivateKey", () => {
 		expect(parsePrivateKey("nsec1notakey")).toBeNull();
 		expect(parsePrivateKey("hello")).toBeNull();
 		expect(parsePrivateKey(nip19.npubEncode(hex))).toBeNull();
+	});
+});
+
+describe("NPROFILE invite vs admin token parsing", () => {
+	const nprofile = nip19.nprofileEncode({
+		pubkey: "a".repeat(64),
+		relays: ["wss://relay.lightning.pub"],
+	});
+
+	it("parses :inv_<token> as inviteToken and leaves adminEnrollToken undefined", async () => {
+		const parsed = await parseAs(`${nprofile}:inv_abc123XYZ`, InputClassification.NPROFILE);
+		expect(parsed.inviteToken).toBe("abc123XYZ");
+		expect(parsed.adminEnrollToken).toBeUndefined();
+	});
+
+	it("parses non-inv_ suffix as adminEnrollToken and leaves inviteToken undefined", async () => {
+		const parsed = await parseAs(`${nprofile}:adminSecret42`, InputClassification.NPROFILE);
+		expect(parsed.adminEnrollToken).toBe("adminSecret42");
+		expect(parsed.inviteToken).toBeUndefined();
+	});
+
+	it("extractInviteToken handles full nprofile, inv_ prefix, raw token, and empty strings", () => {
+		expect(extractInviteToken(`${nprofile}:inv_tok-99`)).toBe("tok-99");
+		expect(extractInviteToken("inv_tok-99")).toBe("tok-99");
+		expect(extractInviteToken("tok-99")).toBe("tok-99");
+		expect(extractInviteToken("   ")).toBeNull();
+		expect(extractInviteToken(`${nprofile}:inv_`)).toBeNull();
 	});
 });
