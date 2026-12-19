@@ -179,6 +179,13 @@ jobs:
           asset_name: ${{ env.VITE_APP_NAME }}-${{ env.VERSION }}.apk
           asset_content_type: application/vnd.android.package-archive
 
+      - name: Archive R8 mapping for release crash reports
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-mapping-${{ env.VERSION_SAFE }}
+          path: android/app/build/outputs/mapping/release/mapping.txt
+          if-no-files-found: error
+
       - name: Upload APK as artifact
         uses: actions/upload-artifact@v4
         with:

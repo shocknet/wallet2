@@ -59,8 +59,8 @@ android {
     }
     buildTypes {
         release {
-            minifyEnabled false
-            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+            minifyEnabled true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
     }
 }
@@ -81,7 +81,9 @@ dependencies {
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
     androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
     implementation project(':capacitor-cordova-android-plugins')
-    implementation 'com.google.mlkit:barcode-scanning: 17.3.0' // The latest version number of the API
+    // The scanner AAR uses SerializedName but does not declare Gson transitively.
+    implementation 'com.google.code.gson:gson:2.11.0'
+    implementation 'com.google.mlkit:barcode-scanning:17.3.0'
 }
 
 apply from: 'capacitor.build.gradle'

@@ -26,7 +26,9 @@ export function applyTheme(effective: EffectiveTheme) {
 	SystemBars.setStyle({
 		style: isDark ? SystemBarsStyle.Dark : SystemBarsStyle.Light,
 	});
-	StatusBar.setBackgroundColor({
-		color: isDark ? "#15191c" : "#f5f7fa",
-	});
+	if (Capacitor.getPlatform() === "ios") {
+		StatusBar.setBackgroundColor({
+			color: isDark ? "#15191c" : "#f5f7fa",
+		});
+	}
 }

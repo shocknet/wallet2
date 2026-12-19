@@ -1,4 +1,7 @@
+import { readFileSync } from 'fs';
 import { CapacitorConfig } from '@capacitor/cli';
+
+const { dependencies, devDependencies } = JSON.parse(readFileSync('./package.json', 'utf8'));
 
 const config: CapacitorConfig = {
 	appId: 'app.shockwallet.my',
@@ -6,6 +9,12 @@ const config: CapacitorConfig = {
 	webDir: 'dist',
 	server: {
 		androidScheme: 'https',
+	},
+	android: {
+		// Android uses SystemBars and CSS insets. Keep the legacy background overlay on iOS only.
+		includePlugins: Object.keys({ ...dependencies, ...devDependencies })
+			// QR scanning uses its own CameraX implementation, so omit the unused photo editor.
+			.filter(name => name !== '@capacitor/status-bar' && name !== '@capacitor/camera'),
 	},
 	plugins: {
 		App: {
