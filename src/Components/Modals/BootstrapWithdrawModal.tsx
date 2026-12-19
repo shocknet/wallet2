@@ -163,6 +163,8 @@ export function useBootstrapWithdrawModal() {
 	const { tryPresent, occupied } = useOverlayCoordinator();
 	const askAddSource = useAddSourceModal();
 	const router = useIonRouter();
+	const routerRef = useRef(router);
+	routerRef.current = router;
 	const location = useLocation();
 	const presentingRef = useRef(false);
 	const pausedForActionRef = useRef(false);
@@ -204,11 +206,11 @@ export function useBootstrapWithdrawModal() {
 			const action = outcome.value.data.action;
 			if (action === "withdraw") {
 				pausedForActionRef.current = true;
-				router.push("/send", "forward", "push");
+				routerRef.current.push("/send", "forward", "push");
 			} else if (action === "connect") {
 				pausedForActionRef.current = true;
 				void askAddSource();
 			}
 		});
-	}, [askAddSource, location.pathname, occupied, router, targetSourceId, tryPresent]);
+	}, [askAddSource, location.pathname, occupied, targetSourceId, tryPresent]);
 }
