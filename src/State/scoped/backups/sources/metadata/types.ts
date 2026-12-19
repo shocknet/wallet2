@@ -14,4 +14,6 @@ export type SourceMetadata = {
 	ndebit?: string;
 	noffer?: string;
 	nmanage?: string;
+	canReceiveLightning?: boolean;
+	receiveDisabled?: boolean;
 };

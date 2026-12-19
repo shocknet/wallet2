@@ -4,6 +4,7 @@ import { useHandleWarmPushTap } from "@/Hooks/useHandleWarmPushTap";
 import { useAuthRequestsModal } from "@/Components/Modals/AuthRequestsHost";
 import { useWatchClipboard } from "@/Hooks/useWatchClipboard";
 import { useConsumePendingIntent } from "@/Hooks/readyAppHooks/useConsumePendingIntent";
+import { useBootstrapWithdrawModal } from "@/Components/Modals/BootstrapWithdrawModal";
 
 export const ReadyAppEffects = memo(function ReadyAppEffects() {
 	useSoftPushPermissionPrompt();
@@ -11,6 +12,7 @@ export const ReadyAppEffects = memo(function ReadyAppEffects() {
 	useAuthRequestsModal();
 	useWatchClipboard();
 	useConsumePendingIntent();
+	useBootstrapWithdrawModal();
 
 	return null;
 });

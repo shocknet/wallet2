@@ -9,24 +9,28 @@ export type ReceiveHave = {
 
 export type ReceiveMethodsState = {
 	have: ReceiveHave;
+	canReceiveLightning: boolean;
 	selection: ReceiveMethodId;
 };
 
 export type ReceiveMethodsAction =
 	| { type: "patch"; patch: Partial<ReceiveHave> }
+	| { type: "setCanReceiveLightning"; canReceiveLightning: boolean }
 	| { type: "selectMethod"; method: ReceiveMethodId };
 
 export function createInitialReceiveMethodsState(
-	source: SourceView,
+	source: Pick<SourceView, "vanityName" | "noffer" | "canReceiveLightning">,
 ): ReceiveMethodsState {
 	const have: ReceiveHave = {
 		lnAddress: source.vanityName?.trim() || undefined,
 		noffer: source.noffer?.trim() || undefined,
 	};
+	const canReceiveLightning = source.canReceiveLightning;
 
 	return {
 		have,
-		selection: defaultSelection(have),
+		canReceiveLightning,
+		selection: defaultSelection(have, canReceiveLightning),
 	};
 }
 
@@ -40,8 +44,18 @@ export function receiveMethodsReducer(
 				...state,
 				have: applyPatch(state.have, action.patch),
 			};
+		case "setCanReceiveLightning": {
+			if (state.canReceiveLightning === action.canReceiveLightning) return state;
+			const nextSelection = selectionFor(state.selection, state.have, action.canReceiveLightning)
+				?? defaultSelection(state.have, action.canReceiveLightning);
+			return {
+				...state,
+				canReceiveLightning: action.canReceiveLightning,
+				selection: nextSelection,
+			};
+		}
 		case "selectMethod": {
-			const selection = selectionFor(action.method, state.have);
+			const selection = selectionFor(action.method, state.have, state.canReceiveLightning);
 			if (!selection) return state;
 			return { ...state, selection };
 		}
@@ -62,7 +76,11 @@ function applyPatch(
 function selectionFor(
 	method: ReceiveMethodId,
 	have: ReceiveHave,
+	canReceiveLightning: boolean,
 ): ReceiveMethodId | null {
+	if (!canReceiveLightning) {
+		return method === "chain" ? "chain" : null;
+	}
 	switch (method) {
 		case "invoice":
 			return "invoice";
@@ -75,9 +93,13 @@ function selectionFor(
 	}
 }
 
-function defaultSelection(have: ReceiveHave): ReceiveMethodId {
+function defaultSelection(
+	have: ReceiveHave,
+	canReceiveLightning: boolean,
+): ReceiveMethodId {
+	if (!canReceiveLightning) return "chain";
 	for (const method of RECEIVE_TAB_ORDER) {
-		if (selectionFor(method, have)) return method;
+		if (selectionFor(method, have, canReceiveLightning)) return method;
 	}
 	return "invoice";
 }

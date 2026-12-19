@@ -84,6 +84,8 @@ export type SourceView = {
 	ndebit?: string;
 	noffer?: string;
 	nmanage?: string;
+	canReceiveLightning: boolean;
+	receiveDisabled: boolean;
 };
 
 
@@ -107,6 +109,8 @@ const createSourceView = (
 		ndebit: deprecated ? undefined : m.ndebit,
 		noffer: deprecated ? undefined : m.noffer,
 		nmanage: deprecated ? undefined : m.nmanage,
+		canReceiveLightning: m.canReceiveLightning ?? true,
+		receiveDisabled: m.receiveDisabled ?? false,
 		vanityName: m.vanityName,
 		bridgeUrl: d.bridgeUrl.value,
 		beaconStale: beacon.health,
@@ -290,6 +294,17 @@ export const selectExistingAdminTokenByLpk = createSelector(
 	},
 );
 
+
+export const selectReceiveDisabledSourceIds = createSelector(
+	[selectLiveSourceIds, metadataSelectors.selectEntities],
+	(ids, metadata): string[] =>
+		ids.filter(id => Boolean(metadata[id]?.receiveDisabled)),
+	{
+		memoizeOptions: {
+			resultEqualityCheck: sameSetWithOrder,
+		},
+	},
+);
 
 export const selectAllLiveSourcesDown = createSelector(
 	[

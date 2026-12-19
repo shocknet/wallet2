@@ -15,6 +15,8 @@ import {
 } from "@/Pages/Metrics/pubDashApi";
 import { useGetPubDashboardCapabilityQuery } from "@/Pages/Metrics/pubDashboardCapabilityApi";
 import { PubUpgradeNotice } from "@/Pages/Metrics/PubUpgradeNotice";
+import { parseBeaconEnrollState, type BeaconEnrollState } from "@/Pages/Sources/AddSourceModal/common/enrollGate";
+import { AccountAccessSection } from "./AccountAccessSection";
 import { uploadAvatarToBlossom } from "./blossomAvatar";
 
 type NodeForm = {
@@ -24,6 +26,7 @@ type NodeForm = {
 	backups: boolean;
 	lspAutoBuy: boolean;
 	lspThreshold: number;
+	enrollState?: BeaconEnrollState;
 };
 
 type FieldStatus = "readonly" | "locked" | "unavailable";
@@ -64,6 +67,7 @@ const formFromSettings = (s: AdminNodeSettings): NodeForm => {
 		backups: s.remote_backup.enabled,
 		lspAutoBuy: threshold > 0,
 		lspThreshold: threshold > 0 ? threshold : DEFAULT_LSP_THRESHOLD,
+		enrollState: parseBeaconEnrollState(s.enroll_state),
 	};
 };
 
@@ -73,6 +77,7 @@ const toUpdateReq = (form: NodeForm, remoteBackup: RemoteBackup): UpdateAdminNod
 	automate_liquidity: form.automate,
 	remote_backup: { ...remoteBackup, enabled: form.backups, pass: "" },
 	lsp_channel_threshold: persistLspThreshold(form.lspAutoBuy, form.lspThreshold),
+	...(form.enrollState ? { enroll_state: form.enrollState } : {}),
 });
 
 const fieldStatus = (locked: boolean): FieldStatus | undefined => {
@@ -86,7 +91,7 @@ const Manage = () => {
 	const [seed, setSeed] = useState<string[]>([]);
 	const [form, setForm] = useState<NodeForm>(emptyForm);
 	const [saved, setSaved] = useState<NodeForm>(emptyForm);
-	const [locks, setLocks] = useState({ name: false, automate: false, backups: false, lsp: false });
+	const [locks, setLocks] = useState({ name: false, automate: false, backups: false, lsp: false, enroll: false });
 	const [localError, setLocalError] = useState<string | null>(null);
 	const [uploading, setUploading] = useState(false);
 	const fileInputRef = useRef<HTMLInputElement>(null);
@@ -135,6 +140,7 @@ const Manage = () => {
 			automate: data.automate_liquidity_env_locked,
 			backups: data.remote_backup_env_locked,
 			lsp: data.lsp_threshold_env_locked,
+			enroll: Boolean(data.enroll_state_env_locked),
 		});
 		setForm((prev) => keepLastThreshold(formFromSettings(data), prev));
 		setSaved((prev) => keepLastThreshold(formFromSettings(data), prev));
@@ -166,6 +172,7 @@ const Manage = () => {
 				automate: res.automate_liquidity_env_locked,
 				backups: res.remote_backup_env_locked,
 				lsp: res.lsp_threshold_env_locked,
+				enroll: Boolean(res.enroll_state_env_locked),
 			});
 			return true;
 		} catch (e) {
@@ -343,6 +350,22 @@ const Manage = () => {
 					</div>
 				</Section>
 
+				<Section title="Account access">
+					<AccountAccessSection
+						sourceId={sourceId}
+						lpk={adminSource.lpk}
+						relays={adminSource.relays}
+						enrollState={form.enrollState}
+						locked={locks.enroll}
+						disabled={needsUpgrade || loading || saving}
+						onChangePolicy={async (enrollState) => {
+							const next = { ...form, enrollState };
+							setForm(next);
+							await persist(next);
+						}}
+					/>
+				</Section>
+
 				<Section title="Nostr">
 					<div className="dash-card setting-stack">
 						<SettingBlock
@@ -352,11 +375,6 @@ const Manage = () => {
 						>
 							<p className="setting-value">{relayUrl || "No relay connected"}</p>
 						</SettingBlock>
-						<SettingBlock
-							title="Public discovery"
-							status="unavailable"
-							hint="Whether new users need an invite is not editable from this dashboard yet."
-						/>
 						<SettingBlock
 							title="Managed relay"
 							status="unavailable"

@@ -555,6 +555,23 @@ export const pubDashApi = appApi.injectEndpoints({
 				}
 			},
 		}),
+		setUserInvited: b.mutation<void, SourceArg & { user_id: string; invited: boolean }>({
+			invalidatesTags: (_result, _error, { sourceId }) => [
+				{ type: "UsersAdmin", id: sourceId },
+			],
+			queryFn: async ({ sourceId, user_id, invited }, api): Promise<AppApiResult<void>> => {
+				try {
+					const client = await clientForSource(api.getState, sourceId);
+					const res = await client.SetUserInvited({ user_id, invited });
+					if (res.status !== "OK") {
+						return appApiError(res.reason || "Could not update user invite status");
+					}
+					return { data: undefined };
+				} catch (e: unknown) {
+					return appApiCaughtError(e, "Could not update user invite status");
+				}
+			},
+		}),
 		adminSendUserToUser: b.mutation<AdminSendUserToUserResponse, AdminSendUserToUserArg>({
 			invalidatesTags: (_result, _error, { sourceId, from_user_id, to_user_id }) => [
 				{ type: "UsersAdmin", id: sourceId },
@@ -857,6 +874,20 @@ export const pubDashApi = appApi.injectEndpoints({
 				}
 			},
 		}),
+		createOneTimeInviteLink: b.mutation<string, SourceArg & { sats?: number }>({
+			queryFn: async ({ sourceId, sats }, api): Promise<AppApiResult<string>> => {
+				try {
+					const client = await clientForSource(api.getState, sourceId);
+					const res = await client.CreateOneTimeInviteLink(sats !== undefined ? { sats } : {});
+					if (res.status !== "OK") {
+						return appApiError(res.reason || "Failed to create invite code");
+					}
+					return { data: res.invitation_link };
+				} catch (e: unknown) {
+					return appApiCaughtError(e, "Failed to create invite code");
+				}
+			},
+		}),
 	}),
 });
 
@@ -872,6 +903,7 @@ export const {
 	useUpdateChannelPolicyMutation,
 	useCloseChannelMutation,
 	useGetUsersAdminInfoQuery,
+	useSetUserInvitedMutation,
 	useAdminSendUserToUserMutation,
 	useAdminSendCoinsMutation,
 	useGetFailedOutgoingPaymentsInfiniteQuery,
@@ -892,4 +924,5 @@ export const {
 	useGetAdminNodeSettingsQuery,
 	useUpdateAdminNodeSettingsMutation,
 	useGetSeedMutation,
+	useCreateOneTimeInviteLinkMutation,
 } = pubDashApi;

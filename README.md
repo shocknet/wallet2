@@ -20,8 +20,6 @@ As a Nostr-native wallet, ShockWallet provides [multi-device sync abilities](htt
 
 We're also pushing the boundries of Nostr and Lightning integration with [CLINK](https://github.com/shocknet/CLINK) that create more secure app connections with better UX than is currently available.
 
-**For new users, an optional Bootstrap node is default on mainnet allowing for the lay-away of a self-custodied channel for your own node with a partner LSP.** [*Service subject to Terms*](https://docs.shock.network/terms)
-
 - ShockWallet and Lightning.Pub make connecting to your node as easy as pasting an nprofile
 - You can even use a link to share your nprofile with friends and family
 

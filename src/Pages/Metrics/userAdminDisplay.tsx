@@ -8,6 +8,10 @@ export function isNodeAdmin(user: UserAdminInfo, adminNpub: string): boolean {
 	return user.app_users.some((appUser) => (appUser.npub || "").toLowerCase() === want);
 }
 
+export function isUserInvited(user: UserAdminInfo): boolean {
+	return user.app_users.some((appUser) => appUser.invited === true);
+}
+
 export function arrangeUsers(users: UserAdminInfo[], adminNpub: string): UserAdminInfo[] {
 	const pinned: UserAdminInfo[] = [];
 	const rest: UserAdminInfo[] = [];

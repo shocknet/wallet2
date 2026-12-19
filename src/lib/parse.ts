@@ -21,6 +21,24 @@ import {
 import { WsUrlSchema } from "./urlZod";
 import { bytesToHex } from "@noble/hashes/utils";
 
+/**
+ * Extract a bare invite token from `nprofile1...:inv_<token>`, `inv_<token>`, or a raw token.
+ */
+export function extractInviteToken(raw: string): string | null {
+	const trimmed = raw.trim();
+	if (!trimmed) return null;
+	const invIdx = trimmed.indexOf(":inv_");
+	if (invIdx !== -1) {
+		const token = trimmed.slice(invIdx + 5).trim();
+		return token.length > 0 ? token : null;
+	}
+	if (trimmed.startsWith("inv_")) {
+		const token = trimmed.slice(4).trim();
+		return token.length > 0 ? token : null;
+	}
+	return trimmed;
+}
+
 
 
 export type InputClassificationConfig =
@@ -205,7 +223,9 @@ export async function parseBitcoinInput(
 		case InputClassification.NPROFILE: {
 			const splitted = input.split(":");
 			const nprofile = splitted[0];
-			const adminEnrollToken = splitted.length > 1 ? splitted[1] : undefined;
+			const suffix = splitted.length > 1 ? splitted[1] : undefined;
+			const inviteToken = suffix?.startsWith("inv_") && suffix.length > 4 ? suffix.slice(4) : undefined;
+			const adminEnrollToken = suffix && !inviteToken ? suffix : undefined;
 			const result = nip19.decode(nprofile);
 			if (result.type !== "nprofile") throw new Error("Not an nprofile string");
 			if (!result.data.relays) throw new Error("No relays");
@@ -217,15 +237,13 @@ export async function parseBitcoinInput(
 				throw new Error("Invalid or no relay URLs");
 			}
 
-
-
-
 			return {
 				type: InputClassification.NPROFILE,
 				data: nprofile,
 				relays: relays,
 				pubkey: result.data.pubkey,
-				adminEnrollToken
+				adminEnrollToken,
+				inviteToken,
 			}
 		}
 		default:

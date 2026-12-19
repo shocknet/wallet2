@@ -7,9 +7,11 @@ import { LwwFlag, newflag, newLww } from "../../../sync/lww"
 import { getDeviceId, NOSTR_PUB_DESTINATION, NOSTR_RELAYS } from "@/constants"
 import { isDeprecatedBootstrapKey } from "@/lib/bootstrapRotation"
 import { generateNewKeyPair } from "@/Api/helpers"
-import { readLiveSourceViewsByLpk } from "./selectors"
+import { readLiveSourceViewsByLpk, selectSourceViewById } from "./selectors"
 import { getNostrClient } from "@/Api/nostr"
 import type { NostrKeyPair } from "@/Api/nostrHandler"
+import { extractInviteToken } from "@/lib/parse"
+import type { Satoshi } from "@/lib/types/units"
 export type AddSourceArgs = {
 	lpk: string;
 	relays: string[];
@@ -229,4 +231,38 @@ export const removeSource = (sourceId: string): AppThunk<void> => async (dispatc
 	}
 
 	dispatch(sourcesActions.markDeleted({ sourceId, by: deviceId }));
+}
+
+export const unlockSourceWithInvite = (args: {
+	sourceId: string;
+	inviteCode: string;
+}): AppThunk<Promise<void>> => async (dispatch, getState) => {
+	const token = extractInviteToken(args.inviteCode);
+	if (!token) {
+		throw new Error("Enter a valid invite code");
+	}
+	const view = selectSourceViewById(getState(), args.sourceId);
+	if (!view) {
+		throw new Error("Source not found");
+	}
+	const client = await getNostrClient({ pubkey: view.lpk, relays: view.relays }, view.keys);
+	const res = await client.UseInviteLink({ invite_token: token });
+	if (res.status !== "OK") {
+		throw new Error(res.reason || "Invalid or already used invite code");
+	}
+	const infoRes = await client.GetUserInfo();
+	if (infoRes.status !== "OK") {
+		throw new Error(infoRes.reason || "Failed to refresh account state");
+	}
+	dispatch(sourcesActions.applyUserInfo({
+		sourceId: args.sourceId,
+		balance: infoRes.balance as Satoshi,
+		maxWithdrawable: infoRes.max_withdrawable as Satoshi,
+		ndebit: infoRes.ndebit,
+		noffer: infoRes.noffer,
+		nmanage: infoRes.nmanage,
+		topicId: infoRes.topic_id,
+		canReceiveLightning: infoRes.can_receive_lightning,
+		receiveDisabled: infoRes.receive_disabled,
+	}));
 }

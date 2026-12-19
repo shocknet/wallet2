@@ -2,23 +2,34 @@ import {
 	useEffect,
 	useReducer,
 	useRef,
+	useState,
 } from "react";
+import { useHistory } from "react-router-dom";
 import {
 	IonButton,
 	IonContent,
 	IonHeader,
 	IonIcon,
+	IonInput,
 	IonLabel,
 	IonPage,
 	IonSegment,
 	IonSegmentButton,
+	IonSpinner,
 	IonToolbar,
 } from "@ionic/react";
 import {
+	alertCircleOutline,
+	arrowUpOutline,
 	atCircleOutline,
 	flashOutline,
+	keyOutline,
 	logoBitcoin,
 } from "ionicons/icons";
+import { toast } from "react-toastify";
+import Toast from "@/Components/Toast";
+import { useAppDispatch } from "@/State/store/hooks";
+import { unlockSourceWithInvite } from "@/State/scoped/backups/sources/thunks";
 import { SourceSelectionView } from "@/Components/Source/SourceSelectionView";
 import { SourceReachabilityHint } from "@/Components/Source/SourceReachabilityHint";
 import StackPageToolbar from "@/Layout2/StackPageToolbar";
@@ -49,7 +60,11 @@ type ReceiveSegment =
 function receiveSegment(
 	method: ReceiveMethodId,
 	have: ReceiveHave,
+	canReceiveLightning: boolean,
 ): ReceiveSegment | null {
+	if (!canReceiveLightning && method !== "chain") {
+		return null;
+	}
 	switch (method) {
 		case "ln-address":
 			return have.lnAddress ? { method, value: have.lnAddress, label: "LN address" } : null;
@@ -99,6 +114,81 @@ export default function Receive() {
 	);
 }
 
+function ReceiveDisabledPane({
+	sourceId,
+	balanceSats,
+}: {
+	sourceId: string;
+	balanceSats: number;
+}) {
+	const dispatch = useAppDispatch();
+	const history = useHistory();
+	const [inviteCode, setInviteCode] = useState("");
+	const [unlocking, setUnlocking] = useState(false);
+	const [error, setError] = useState<string | null>(null);
+
+	const handleUnlock = async () => {
+		if (!inviteCode.trim() || unlocking) return;
+		setUnlocking(true);
+		setError(null);
+		try {
+			await dispatch(unlockSourceWithInvite({ sourceId, inviteCode }));
+			toast.success(<Toast title="Unlocked" message="Receiving is now enabled on this account." />);
+		} catch (e: unknown) {
+			setError(e instanceof Error ? e.message : "Failed to redeem invite code");
+		} finally {
+			setUnlocking(false);
+		}
+	};
+
+	return (
+		<IonContent className="ion-padding">
+			<div className="mx-auto flex max-w-md flex-col gap-5 pt-8 text-center">
+				<div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-amber-500/15 text-amber-400">
+					<IonIcon icon={alertCircleOutline} className="text-2xl" />
+				</div>
+				<p className="m-0 text-sm text-primary">
+					Receiving is disabled on this account. Withdraw your balance or enter an invite code to unlock.
+				</p>
+				{balanceSats > 0 && (
+					<IonButton expand="block" onClick={() => history.push("/send")}>
+						<IonIcon slot="start" icon={arrowUpOutline} />
+						Withdraw funds ({balanceSats.toLocaleString()} sats)
+					</IonButton>
+				)}
+				<div className="flex flex-col gap-2 text-left">
+					<div className="flex items-center gap-2">
+						<IonInput
+							fill="outline"
+							value={inviteCode}
+							placeholder="nprofile1...:inv_… or invite code"
+							disabled={unlocking}
+							onIonInput={(e) => {
+								setInviteCode(String(e.detail.value ?? ""));
+								if (error) setError(null);
+							}}
+						/>
+						<IonButton
+							disabled={!inviteCode.trim() || unlocking}
+							onClick={() => void handleUnlock()}
+						>
+							{unlocking ? (
+								<IonSpinner name="crescent" />
+							) : (
+								<>
+									<IonIcon slot="start" icon={keyOutline} />
+									Unlock
+								</>
+							)}
+						</IonButton>
+					</div>
+					{error && <p className="m-0 text-xs text-red-400">{error}</p>}
+				</div>
+			</div>
+		</IonContent>
+	);
+}
+
 function ReceiveSource({ sourceId }: { sourceId: string }) {
 	const source = useLiveSourceView(sourceId);
 	const invoicePaneRef = useRef<InvoicePaneHandle>(null);
@@ -107,14 +197,19 @@ function ReceiveSource({ sourceId }: { sourceId: string }) {
 		source,
 		createInitialReceiveMethodsState,
 	);
-	const { have, selection } = state;
+	const { have, canReceiveLightning, selection } = state;
 
 	useEffect(() => {
+		if (source.receiveDisabled) return;
 		fetchRemotePayloads(source, (patch) => {
 			dispatch({ type: "patch", patch });
 		});
 		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [source.sourceId]);
+	}, [source.sourceId, source.receiveDisabled]);
+
+	useEffect(() => {
+		dispatch({ type: "setCanReceiveLightning", canReceiveLightning: source.canReceiveLightning });
+	}, [source.canReceiveLightning]);
 
 	const metaNoffer = source.noffer?.trim();
 	const vanityName = source.vanityName?.trim();
@@ -124,8 +219,12 @@ function ReceiveSource({ sourceId }: { sourceId: string }) {
 		dispatch({ type: "patch", patch: { noffer: metaNoffer, lnAddress: vanityName } });
 	}, [metaNoffer, vanityName]);
 
+	if (source.receiveDisabled) {
+		return <ReceiveDisabledPane sourceId={source.sourceId} balanceSats={Number(source.balanceSats) || 0} />;
+	}
+
 	const segmentOptions = RECEIVE_TAB_ORDER
-		.map((method) => receiveSegment(method, have))
+		.map((method) => receiveSegment(method, have, canReceiveLightning))
 		.filter((segment): segment is ReceiveSegment => segment !== null);
 
 	const selectMethod = (next: ReceiveMethodId) => {
@@ -148,39 +247,54 @@ function ReceiveSource({ sourceId }: { sourceId: string }) {
 	return (
 		<IonContent className="ion-padding">
 			<div className="flex h-full min-h-0 flex-col gap-4">
-				<div className="mx-auto w-full max-w-lg overflow-hidden rounded-xl wallet-box-shadow">
-					<IonSegment
-						key={methodsKey}
-						mode="ios"
-						value={selection}
-						className="receive-method-tabs"
-						onIonChange={(ev) => {
-							const value = ev.detail.value;
-							if (
-								typeof value !== "string" ||
-								!segmentOptions.some((m) => m.method === value)
-							) {
-								return;
-							}
-							selectMethod(value as ReceiveMethodId);
-						}}
-					>
-						{segmentOptions.map((m) => (
-							<IonSegmentButton
-								key={m.method}
-								mode="ios"
-								value={m.method}
-								layout="icon-top"
-								onClick={m.method === "invoice" ? openInvoice : undefined}
-							>
-								<IonIcon icon={methodIcon(m.method)} aria-hidden />
-								<IonLabel>{m.label}</IonLabel>
-							</IonSegmentButton>
-						))}
-					</IonSegment>
-				</div>
+				{segmentOptions.length > 0 ? (
+					<div className="mx-auto w-full max-w-lg overflow-hidden rounded-xl wallet-box-shadow">
+						<IonSegment
+							key={methodsKey}
+							mode="ios"
+							value={selection}
+							className="receive-method-tabs"
+							onIonChange={(ev) => {
+								const value = ev.detail.value;
+								if (
+									typeof value !== "string" ||
+									!segmentOptions.some((m) => m.method === value)
+								) {
+									return;
+								}
+								selectMethod(value as ReceiveMethodId);
+							}}
+						>
+							{segmentOptions.map((m) => (
+								<IonSegmentButton
+									key={m.method}
+									mode="ios"
+									value={m.method}
+									layout="icon-top"
+									onClick={m.method === "invoice" ? openInvoice : undefined}
+								>
+									<IonIcon icon={methodIcon(m.method)} aria-hidden />
+									<IonLabel>{m.label}</IonLabel>
+								</IonSegmentButton>
+							))}
+						</IonSegment>
+					</div>
+				) : null}
 				<div className="min-h-0 flex-1">
-					{selected?.method === "ln-address" ? (
+					{!canReceiveLightning ? (
+						have.chain ? (
+							<div className="flex flex-col items-center gap-3">
+								<ChainPane value={have.chain} />
+								<p className="m-0 max-w-md px-4 text-center text-sm text-muted">
+									This Pub has no Lightning channels yet. Receive on-chain first.
+								</p>
+							</div>
+						) : (
+							<div className="flex h-40 items-center justify-center">
+								<IonSpinner name="crescent" />
+							</div>
+						)
+					) : selected?.method === "ln-address" ? (
 						<LnAddressPane value={selected.value} />
 					) : selected?.method === "chain" ? (
 						<ChainPane value={selected.value} />
@@ -191,7 +305,7 @@ function ReceiveSource({ sourceId }: { sourceId: string }) {
 					) : null}
 				</div>
 				{
-					selection !== "invoice" && (
+					canReceiveLightning && selection !== "invoice" && (
 						<div className="mx-auto w-full max-w-md">
 
 							<IonButton

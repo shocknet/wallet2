@@ -16,6 +16,7 @@ import {
 	appNamesById,
 	arrangeUsers,
 	isNodeAdmin,
+	isUserInvited,
 	listHasLastSeen,
 	trimUserId,
 	UserAppChips,
@@ -215,6 +216,7 @@ function UserIdCell({ user }: { user: UserAdminInfo }) {
 	return (
 		<span className="dash-user-cell">
 			<span className="dash-user-id">{trimUserId(user.user_id)}</span>
+			{isUserInvited(user) && <span className="dash-chip is-owner">Invited</span>}
 			{user.locked && <span className="dash-chip is-locked">Locked</span>}
 		</span>
 	);
