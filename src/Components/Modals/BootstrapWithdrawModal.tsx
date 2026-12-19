@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { useHistory, useLocation } from "react-router-dom";
-import { IonButton, IonIcon, IonInput, IonSpinner } from "@ionic/react";
+import { useLocation } from "react-router-dom";
+import { IonButton, IonIcon, IonInput, IonSpinner, useIonRouter } from "@ionic/react";
 import { alertCircleOutline, arrowUpOutline, keyOutline, serverOutline, trashOutline } from "ionicons/icons";
 import { toast } from "react-toastify";
 import Toast from "@/Components/Toast";
@@ -11,20 +11,29 @@ import {
 } from "@/State/scoped/backups/sources/selectors";
 import { removeSource, unlockSourceWithInvite } from "@/State/scoped/backups/sources/thunks";
 import { useAddSourceModal } from "@/Pages/Sources/AddSourceModal";
-import { allowOverlayRoles, useOverlayCoordinator } from "@/overlay";
+import {
+	allowOverlayRoles,
+	isConfirm,
+	isDismissed,
+	useOverlayCoordinator,
+	type Dismiss,
+	type OverlayChoice,
+} from "@/overlay";
 
-type WithdrawModalChoice =
+type WithdrawModalAction =
 	| { action: "withdraw" }
 	| { action: "connect" }
 	| { action: "unlocked" }
 	| { action: "removed" };
+
+type WithdrawModalResult = OverlayChoice<WithdrawModalAction>;
 
 function BootstrapWithdrawModal({
 	sourceId,
 	dismiss,
 }: {
 	sourceId: string;
-	dismiss: (value: WithdrawModalChoice, role?: string) => void;
+	dismiss: Dismiss<WithdrawModalResult>;
 }) {
 	const dispatch = useAppDispatch();
 	const source = useAppSelector((state) => selectSourceViewById(state, sourceId));
@@ -45,7 +54,7 @@ function BootstrapWithdrawModal({
 		try {
 			await dispatch(unlockSourceWithInvite({ sourceId, inviteCode }));
 			toast.success(<Toast title="Unlocked" message="Receiving is now enabled on this account." />);
-			dismiss({ action: "unlocked" }, "confirm");
+			dismiss({ role: "confirm", data: { action: "unlocked" } });
 		} catch (e: unknown) {
 			const msg = e instanceof Error ? e.message : "Failed to redeem invite code";
 			setError(msg);
@@ -56,7 +65,7 @@ function BootstrapWithdrawModal({
 
 	const handleRemove = () => {
 		dispatch(removeSource(sourceId));
-		dismiss({ action: "removed" }, "confirm");
+		dismiss({ role: "confirm", data: { action: "removed" } });
 	};
 
 	return (
@@ -86,7 +95,7 @@ function BootstrapWithdrawModal({
 				{balanceSats > 0 ? (
 					<IonButton
 						expand="block"
-						onClick={() => dismiss({ action: "withdraw" }, "confirm")}
+						onClick={() => dismiss({ role: "confirm", data: { action: "withdraw" } })}
 					>
 						<IonIcon slot="start" icon={arrowUpOutline} />
 						Withdraw funds
@@ -105,7 +114,7 @@ function BootstrapWithdrawModal({
 				<IonButton
 					expand="block"
 					fill="outline"
-					onClick={() => dismiss({ action: "connect" }, "confirm")}
+					onClick={() => dismiss({ role: "confirm", data: { action: "connect" } })}
 				>
 					<IonIcon slot="start" icon={serverOutline} />
 					Connect another Pub
@@ -153,32 +162,35 @@ export function useBootstrapWithdrawModal() {
 	const disabledIds = useAppSelector(selectReceiveDisabledSourceIds);
 	const { tryPresent, occupied } = useOverlayCoordinator();
 	const askAddSource = useAddSourceModal();
-	const history = useHistory();
+	const router = useIonRouter();
 	const location = useLocation();
 	const presentingRef = useRef(false);
-	const pausedUntilHomeRef = useRef(false);
+	const pausedForActionRef = useRef(false);
+	const prevPathRef = useRef(location.pathname);
 
 	const targetSourceId = disabledIds[0] ?? null;
 
-	// If user clicked "Withdraw funds" or "Connect another Pub", don't re-pop on /send;
-	// re-arm when they return to /home if the source is still receiveDisabled.
+	// Re-arm when returning to /home from another route while still receiveDisabled.
 	useEffect(() => {
-		if (location.pathname !== "/home") {
-			pausedUntilHomeRef.current = false;
+		const prev = prevPathRef.current;
+		prevPathRef.current = location.pathname;
+		if (location.pathname === "/home" && prev !== "/home") {
+			pausedForActionRef.current = false;
 		}
 	}, [location.pathname]);
 
 	useEffect(() => {
 		if (!targetSourceId) {
-			pausedUntilHomeRef.current = false;
+			pausedForActionRef.current = false;
 			return;
 		}
-		if (location.pathname === "/send") return;
-		if (pausedUntilHomeRef.current) return;
+		// Only present on /home so admins in /dashboard and users on /send or /Receive aren't blocked.
+		if (location.pathname !== "/home") return;
+		if (pausedForActionRef.current) return;
 		if (occupied || presentingRef.current) return;
 
 		presentingRef.current = true;
-		void tryPresent<WithdrawModalChoice>(
+		void tryPresent<WithdrawModalResult>(
 			(dismiss) => <BootstrapWithdrawModal sourceId={targetSourceId} dismiss={dismiss} />,
 			{
 				cssClass: "dialog-modal wallet-modal",
@@ -188,14 +200,15 @@ export function useBootstrapWithdrawModal() {
 			},
 		).then((outcome) => {
 			presentingRef.current = false;
-			if (outcome.status !== "dismissed") return;
-			const action = outcome.value?.action;
+			if (!isDismissed(outcome) || !isConfirm(outcome.value)) return;
+			const action = outcome.value.data.action;
 			if (action === "withdraw") {
-				history.push("/send");
+				pausedForActionRef.current = true;
+				router.push("/send", "forward", "push");
 			} else if (action === "connect") {
-				pausedUntilHomeRef.current = true;
+				pausedForActionRef.current = true;
 				void askAddSource();
 			}
 		});
-	}, [askAddSource, history, location.pathname, occupied, targetSourceId, tryPresent]);
+	}, [askAddSource, location.pathname, occupied, router, targetSourceId, tryPresent]);
 }
