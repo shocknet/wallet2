@@ -75,7 +75,7 @@ export default function SourceBootstrapScreen() {
 							title="VPS"
 							description="Install Lightning.Pub in one command with our VPS partner."
 							onSelect={() => void Browser.open({ url: VPS_PARTNER_URL })}
-							icon={<IonIcon icon={serverOutline} aria-hidden="true" className="size-16 text-[var(--ion-color-secondary)]" />}
+							icon={<IonIcon icon={serverOutline} aria-hidden="true" className="size-16 text-[var(--ion-color-primary)]" />}
 						/>
 
 						<FundingOptionCard
