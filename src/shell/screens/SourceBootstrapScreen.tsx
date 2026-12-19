@@ -8,14 +8,15 @@ import {
 import { Capacitor } from "@capacitor/core";
 import { Browser } from "@capacitor/browser";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { openOutline, serverOutline, walletOutline } from "ionicons/icons";
+import { openOutline, serverOutline, swapHorizontalOutline, walletOutline } from "ionicons/icons";
 import cn from "clsx";
 import { useAppDispatch, useAppSelector } from "@/State/store/hooks";
 import { useAddSourceIntentModal } from "@/Pages/Sources/AddSourceModal";
-import { selectPendingIntent } from "@/shell/selectors";
+import { selectIdentityCount, selectPendingIntent } from "@/shell/selectors";
 import { shellActions } from "@/shell/slice";
 import { isAddSourceIntent } from "@/intents/types";
 import { isDismissed, useOverlayCoordinator } from "@/overlay";
+import { useSwitchProfileModal } from "@/Components/User/SwitchProfileSheet";
 import { DisclaimerFooter } from "@/Components/common/info/disclaimerFooter";
 import { ScreenIntro } from "@/Components/common/ui/ScreenIntro";
 
@@ -35,6 +36,8 @@ export default function SourceBootstrapScreen() {
 	const dispatch = useAppDispatch();
 	const [connectionSelected, setConnectionSelected] = useState(false);
 	const askAddSource = useAddSourceIntentModal();
+	const showSwitchProfile = useSwitchProfileModal();
+	const identityCount = useAppSelector(selectIdentityCount);
 	const { occupied } = useOverlayCoordinator();
 	const pendingIntent = useAppSelector(selectPendingIntent);
 	const presentingIdRef = useRef<string | null>(null);
@@ -108,9 +111,9 @@ export default function SourceBootstrapScreen() {
 							}
 						/>
 
-						<div className="mx-auto w-[70%] pt-2">
+						<div className="mx-auto flex w-[70%] flex-col items-center gap-2 pt-2">
 							<IonButton
-								className="pill-button"
+								className="pill-button w-full"
 								expand="full"
 								size="large"
 								shape="round"
@@ -119,6 +122,17 @@ export default function SourceBootstrapScreen() {
 							>
 								Connect
 							</IonButton>
+							{identityCount > 1 && (
+								<IonButton
+									fill="clear"
+									size="small"
+									className="normal-case [--color:var(--app-text-secondary)]"
+									onClick={() => void showSwitchProfile({ allowCreate: false })}
+								>
+									<IonIcon slot="start" icon={swapHorizontalOutline} />
+									Switch account
+								</IonButton>
+							)}
 						</div>
 					</div>
 				</div>

@@ -49,8 +49,10 @@ export type SwitchProfileResult =
 
 function SwitchProfileSheet({
 	dismiss,
+	allowCreate = true,
 }: {
 	dismiss: Dismiss<SwitchProfileResult>;
+	allowCreate?: boolean;
 }) {
 	const dispatch = useAppDispatch();
 	const { showToast } = useToast();
@@ -257,21 +259,23 @@ function SwitchProfileSheet({
 						)}
 					</IonContent>
 
-					<IonFooter className="ion-no-border">
-						<IonToolbar>
-							<div className="w-full px-4 pb-2">
-								<IonButton
-									expand="block"
-									size="large"
-									color="secondary"
-									className="[--border-radius:12px]"
-									onClick={() => dismiss({ role: "create" })}
-								>
-									Add New Profile
-								</IonButton>
-							</div>
-						</IonToolbar>
-					</IonFooter>
+					{allowCreate && (
+						<IonFooter className="ion-no-border">
+							<IonToolbar>
+								<div className="w-full px-4 pb-2">
+									<IonButton
+										expand="block"
+										size="large"
+										color="secondary"
+										className="[--border-radius:12px]"
+										onClick={() => dismiss({ role: "create" })}
+									>
+										Add New Profile
+									</IonButton>
+								</div>
+							</IonToolbar>
+						</IonFooter>
+					)}
 				</>
 			)}
 		</>
@@ -280,9 +284,9 @@ function SwitchProfileSheet({
 
 export function useSwitchProfileModal() {
 	const { present } = useOverlayCoordinator();
-	return useCallback(() => {
+	return useCallback((options?: { allowCreate?: boolean }) => {
 		return present<SwitchProfileResult>(
-			(dismiss) => <SwitchProfileSheet dismiss={dismiss} />,
+			(dismiss) => <SwitchProfileSheet dismiss={dismiss} allowCreate={options?.allowCreate} />,
 			sheetOverlay,
 		);
 	}, [present]);
