@@ -5,8 +5,9 @@ import {
 	IonFooter,
 	IonIcon,
 } from "@ionic/react";
+import { Browser } from "@capacitor/browser";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { serverOutline, walletOutline } from "ionicons/icons";
+import { openOutline, serverOutline, walletOutline } from "ionicons/icons";
 import cn from "clsx";
 import { useAppDispatch, useAppSelector } from "@/State/store/hooks";
 import { useAddSourceIntentModal } from "@/Pages/Sources/AddSourceModal";
@@ -16,6 +17,8 @@ import { isAddSourceIntent } from "@/intents/types";
 import { isDismissed, useOverlayCoordinator } from "@/overlay";
 import { DisclaimerFooter } from "@/Components/common/info/disclaimerFooter";
 import { ScreenIntro } from "@/Components/common/ui/ScreenIntro";
+
+const VPS_PARTNER_URL = "https://my.racknerd.com/aff.php?aff=23087&pid=954";
 
 function PlugIcon() {
 	return (
@@ -68,10 +71,11 @@ export default function SourceBootstrapScreen() {
 
 					<div className="w-full flex flex-col gap-4">
 						<FundingOptionCard
-							disabled
+							external
 							title="VPS"
-							description="Run your own Lightning node on a virtual private server."
-							icon={<IonIcon icon={serverOutline} aria-hidden="true" className="size-16 text-muted" />}
+							description="Install Lightning.Pub in one command with our VPS partner."
+							onSelect={() => void Browser.open({ url: VPS_PARTNER_URL })}
+							icon={<IonIcon icon={serverOutline} aria-hidden="true" className="size-16 text-[var(--ion-color-secondary)]" />}
 						/>
 
 						<FundingOptionCard
@@ -118,29 +122,28 @@ export default function SourceBootstrapScreen() {
 
 function FundingOptionCard({
 	selected = false,
-	disabled = false,
+	external = false,
 	title,
 	description,
 	icon,
 	onSelect,
 }: {
 	selected?: boolean;
-	disabled?: boolean;
+	external?: boolean;
 	title: string;
 	description: string;
 	icon: ReactNode;
-	onSelect?: () => void;
+	onSelect: () => void;
 }) {
 	return (
 		<button
 			type="button"
-			disabled={disabled}
-			aria-pressed={selected}
+			aria-pressed={external ? undefined : selected}
 			className={cn(
-				"rounded-2xl p-6 text-left transition-all duration-200 disabled:cursor-not-allowed disabled:opacity-70",
+				"rounded-2xl p-6 text-left transition-all duration-200",
 				selected
 					? "bg-[var(--ion-color-secondary)] shadow-[var(--wallet-box-shadow)]"
-					: "bg-[var(--app-surface)] shadow-[var(--wallet-box-shadow)] enabled:hover:brightness-[1.03]",
+					: "bg-[var(--app-surface)] shadow-[var(--wallet-box-shadow)] hover:brightness-[1.03]",
 			)}
 			onClick={onSelect}
 		>
@@ -153,10 +156,8 @@ function FundingOptionCard({
 						)}
 					>
 						{title}
-						{disabled && (
-							<span className="rounded-full border border-current px-2 py-0.5 text-xs font-medium text-muted">
-								Coming soon
-							</span>
+						{external && (
+							<IonIcon icon={openOutline} aria-hidden="true" className="size-5 text-muted" />
 						)}
 					</h2>
 					<p
