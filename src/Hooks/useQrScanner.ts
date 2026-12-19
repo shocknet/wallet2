@@ -15,6 +15,7 @@ async function nativeScan(instruction: string): Promise<string> {
 		CapacitorBarcodeScanner,
 		CapacitorBarcodeScannerAndroidScanningLibrary,
 		CapacitorBarcodeScannerCameraDirection,
+		CapacitorBarcodeScannerScanOrientation,
 		CapacitorBarcodeScannerTypeHint,
 	} = await import("@capacitor/barcode-scanner");
 
@@ -22,6 +23,7 @@ async function nativeScan(instruction: string): Promise<string> {
 		hint: CapacitorBarcodeScannerTypeHint.QR_CODE,
 		scanInstructions: " " + instruction,
 		cameraDirection: CapacitorBarcodeScannerCameraDirection.BACK,
+		scanOrientation: CapacitorBarcodeScannerScanOrientation.ADAPTIVE,
 		android: {
 			scanningLibrary: CapacitorBarcodeScannerAndroidScanningLibrary.MLKIT,
 		},
