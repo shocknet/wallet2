@@ -5,6 +5,7 @@ import {
 	IonFooter,
 	IonIcon,
 } from "@ionic/react";
+import { Capacitor } from "@capacitor/core";
 import { Browser } from "@capacitor/browser";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { openOutline, serverOutline, walletOutline } from "ionicons/icons";
@@ -58,6 +59,8 @@ export default function SourceBootstrapScreen() {
 		});
 	}, [askAddSource, dispatch, occupied, pendingIntent]);
 
+	const isIos = Capacitor.getPlatform() === "ios";
+
 	return (
 		<IonPage className="ion-page-width">
 			<IonContent className="ion-padding ion-content-no-header">
@@ -70,13 +73,21 @@ export default function SourceBootstrapScreen() {
 					/>
 
 					<div className="w-full flex flex-col gap-4">
-						<FundingOptionCard
-							external
-							title="VPS"
-							description="Install Lightning.Pub in one command with our VPS partner."
-							onSelect={() => void Browser.open({ url: VPS_PARTNER_URL })}
-							icon={<IonIcon icon={serverOutline} aria-hidden="true" className="size-16 text-[var(--ion-color-primary)]" />}
-						/>
+						{isIos ? (
+							<FundingOptionCard
+								title="Self-host"
+								description="Need a node? Visit lightning.pub to install Lightning.Pub on your own server."
+								icon={<IonIcon icon={serverOutline} aria-hidden="true" className="size-16 text-[var(--ion-color-primary)]" />}
+							/>
+						) : (
+							<FundingOptionCard
+								external
+								title="VPS"
+								description="Install Lightning.Pub in one command with our VPS partner."
+								onSelect={() => void Browser.open({ url: VPS_PARTNER_URL })}
+								icon={<IonIcon icon={serverOutline} aria-hidden="true" className="size-16 text-[var(--ion-color-primary)]" />}
+							/>
+						)}
 
 						<FundingOptionCard
 							selected={connectionSelected}
@@ -133,44 +144,54 @@ function FundingOptionCard({
 	title: string;
 	description: string;
 	icon: ReactNode;
-	onSelect: () => void;
+	onSelect?: () => void;
 }) {
+	const cardClassName = cn(
+		"rounded-2xl p-6 text-left transition-all duration-200",
+		selected
+			? "bg-[var(--ion-color-secondary)] shadow-[var(--wallet-box-shadow)]"
+			: "bg-[var(--app-surface)] shadow-[var(--wallet-box-shadow)]",
+		onSelect && !selected && "hover:brightness-[1.03]",
+	);
+	const body = (
+		<div className="flex justify-between items-center gap-4">
+			<div className="flex-1 min-w-0">
+				<h2
+					className={cn(
+						"flex flex-wrap items-center gap-2 text-2xl font-bold m-0 mb-2",
+						selected ? "text-white" : "text-primary",
+					)}
+				>
+					{title}
+					{external && (
+						<IonIcon icon={openOutline} aria-hidden="true" className="size-5 text-muted" />
+					)}
+				</h2>
+				<p
+					className={cn(
+						"text-base m-0 leading-snug",
+						selected ? "text-white/85" : "text-muted",
+					)}
+				>
+					{description}
+				</p>
+			</div>
+			<div className="flex-shrink-0">{icon}</div>
+		</div>
+	);
+
+	if (!onSelect) {
+		return <div className={cardClassName}>{body}</div>;
+	}
+
 	return (
 		<button
 			type="button"
 			aria-pressed={external ? undefined : selected}
-			className={cn(
-				"rounded-2xl p-6 text-left transition-all duration-200",
-				selected
-					? "bg-[var(--ion-color-secondary)] shadow-[var(--wallet-box-shadow)]"
-					: "bg-[var(--app-surface)] shadow-[var(--wallet-box-shadow)] hover:brightness-[1.03]",
-			)}
+			className={cardClassName}
 			onClick={onSelect}
 		>
-			<div className="flex justify-between items-center gap-4">
-				<div className="flex-1 min-w-0">
-					<h2
-						className={cn(
-							"flex flex-wrap items-center gap-2 text-2xl font-bold m-0 mb-2",
-							selected ? "text-white" : "text-primary",
-						)}
-					>
-						{title}
-						{external && (
-							<IonIcon icon={openOutline} aria-hidden="true" className="size-5 text-muted" />
-						)}
-					</h2>
-					<p
-						className={cn(
-							"text-base m-0 leading-snug",
-							selected ? "text-white/85" : "text-muted",
-						)}
-					>
-						{description}
-					</p>
-				</div>
-				<div className="flex-shrink-0">{icon}</div>
-			</div>
+			{body}
 		</button>
 	);
 }
