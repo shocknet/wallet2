@@ -6,7 +6,7 @@ import { toast } from "react-toastify";
 import Toast from "@/Components/Toast";
 import { useAppDispatch, useAppSelector } from "@/State/store/hooks";
 import {
-	selectReceiveDisabledSourceIds,
+	selectReceiveDisabledBootstrapSourceIds,
 	selectSourceViewById,
 } from "@/State/scoped/backups/sources/selectors";
 import { removeSource, unlockSourceWithInvite } from "@/State/scoped/backups/sources/thunks";
@@ -159,7 +159,7 @@ function BootstrapWithdrawModal({
 }
 
 export function useBootstrapWithdrawModal() {
-	const disabledIds = useAppSelector(selectReceiveDisabledSourceIds);
+	const disabledIds = useAppSelector(selectReceiveDisabledBootstrapSourceIds);
 	const { tryPresent, occupied } = useOverlayCoordinator();
 	const askAddSource = useAddSourceModal();
 	const router = useIonRouter();

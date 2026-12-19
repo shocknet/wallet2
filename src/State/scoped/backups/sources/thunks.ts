@@ -123,8 +123,32 @@ export const joinNodeWithInvite = ({
 	inviteToken,
 	label,
 	bridgeUrl,
-}: NprofileConnection & { inviteToken: string }): AppThunk<Promise<void>> => async (dispatch) => {
+}: NprofileConnection & { inviteToken: string }): AppThunk<Promise<"added" | "updated">> => async (dispatch, getState) => {
 	assertCurrentPubKey(lpk);
+	const sameLpk = readLiveSourceViewsByLpk(getState(), lpk);
+	const existing = sameLpk.find((s) => s.receiveDisabled) ?? sameLpk[0];
+	if (existing) {
+		const client = await getNostrClient({ pubkey: lpk, relays }, existing.keys);
+		const res = await client.UseInviteLink({ invite_token: inviteToken });
+		if (res.status !== "OK") {
+			throw new Error(res.reason);
+		}
+		const infoRes = await client.GetUserInfo();
+		if (infoRes.status === "OK") {
+			dispatch(sourcesActions.applyUserInfo({
+				sourceId: existing.sourceId,
+				balance: infoRes.balance as Satoshi,
+				maxWithdrawable: infoRes.max_withdrawable as Satoshi,
+				ndebit: infoRes.ndebit,
+				noffer: infoRes.noffer,
+				nmanage: infoRes.nmanage,
+				topicId: infoRes.topic_id,
+				canReceiveLightning: infoRes.can_receive_lightning,
+				receiveDisabled: infoRes.receive_disabled,
+			}));
+		}
+		return "updated";
+	}
 	const keys = generateNewKeyPair();
 	const client = await getNostrClient({ pubkey: lpk, relays }, keys);
 	const res = await client.UseInviteLink({ invite_token: inviteToken });
@@ -132,6 +156,7 @@ export const joinNodeWithInvite = ({
 		throw new Error(res.reason);
 	}
 	dispatch(addSource({ lpk, relays, keys, label, bridgeUrl }));
+	return "added";
 }
 
 export const linkExistingAccount = ({

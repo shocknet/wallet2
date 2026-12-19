@@ -6,6 +6,7 @@ import type { SourceDocV0 } from "./schema";
 import type { SourceMetadata } from "./metadata/types";
 import { selectFavoriteSourceId } from "@/State/scoped/backups/identity/slice";
 import { isDeprecatedBootstrapKey } from "@/lib/bootstrapRotation";
+import { NOSTR_PUB_DESTINATION } from "@/constants";
 import type { RootState } from "@/State/store/store";
 import { beaconRelayNodeKey } from "@/State/scoped/beacons/state";
 import { beaconRelayNodesSelectors } from "@/State/scoped/beacons/slice";
@@ -299,6 +300,20 @@ export const selectReceiveDisabledSourceIds = createSelector(
 	[selectLiveSourceIds, metadataSelectors.selectEntities],
 	(ids, metadata): string[] =>
 		ids.filter(id => Boolean(metadata[id]?.receiveDisabled)),
+	{
+		memoizeOptions: {
+			resultEqualityCheck: sameSetWithOrder,
+		},
+	},
+);
+
+export const selectReceiveDisabledBootstrapSourceIds = createSelector(
+	[selectReceiveDisabledSourceIds, docsSelectors.selectEntities],
+	(ids, docs): string[] =>
+		ids.filter(id => {
+			const lpk = docs[id]?.draft.lpk;
+			return Boolean(lpk && (lpk === NOSTR_PUB_DESTINATION || isDeprecatedBootstrapKey(lpk)));
+		}),
 	{
 		memoizeOptions: {
 			resultEqualityCheck: sameSetWithOrder,
