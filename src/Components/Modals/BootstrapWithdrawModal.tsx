@@ -209,7 +209,12 @@ export function useBootstrapWithdrawModal() {
 				routerRef.current.push("/send", "forward", "push");
 			} else if (action === "connect") {
 				pausedForActionRef.current = true;
-				void askAddSource();
+				// Let Ionic finish tearing down the previous OverlaySlotHost modal before presenting AddSourceModal.
+				window.setTimeout(() => {
+					void askAddSource().catch(() => {
+						routerRef.current.push("/sources", "forward", "push");
+					});
+				}, 50);
 			}
 		});
 	}, [askAddSource, location.pathname, occupied, targetSourceId, tryPresent]);
