@@ -1,73 +1,87 @@
-# ShockWallet
-![image](https://shockwallet.b-cdn.net/wnp%20banner.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="readme/shock-wallet-dark.svg">
+  <img src="readme/shock-wallet-light.svg" alt="ShockWallet" width="420">
+</picture>
 
 ![GitHub last commit](https://img.shields.io/github/last-commit/shocknet/wallet2?style=flat-square)
-[![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg?style=flat-square)](http://makeapullrequest.com) 
+[![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg?style=flat-square)](https://github.com/shocknet/wallet2/pulls)
 [![Chat](https://img.shields.io/badge/chat-on%20Telegram-blue?style=flat-square)](https://t.me/ShockBTC)
-![X (formerly Twitter) Follow](https://img.shields.io/twitter/follow/ShockBTC?style=flat-square&logo=bitcoin)
+[![X @ShockBTC](https://img.shields.io/badge/follow-%40ShockBTC-black?style=flat-square&logo=x&logoColor=white)](https://x.com/ShockBTC)
 
-## ⚡ A revolutionary Lightning Wallet for connecting to nodes over Nostr. ⚡
+### A Nostr-native Lightning wallet and operator dashboard for Lightning.Pub.
 
-Mobile nodes have proven slow and unreliable, fake Layer 2's that rely on centralized swaps from Lightning gateways are expensive, and opening a channel to every app and device is cost prohibitive and unscalable. Both solutions still don't let you receive payments while offline trustlessly. 
+Mobile Lightning nodes cannot receive payments while offline, centralized swap gateways add fees and trust, and opening a channel for every app and device does not scale. Sharing an always-online self-custodial node with friends and family ("Uncle Jim") solves those problems, but historically required managing DNS, SSL, port forwarding, or Tor.
 
-Sharing an always-online self-custodial node with friends and family, the "Uncle Jim" method, has lacked adequate tooling to simplify networking and account setup... until now.
+ShockWallet is the reference client for [Lightning.Pub](https://github.com/shocknet/Lightning.Pub). It connects to one or more Lightning.Pub nodes over commodity Nostr relays with NIP-44 end-to-end encryption — no port forwarding, Tor, or custom domain required.
 
-ShockWallet is the first wallet to use Nostr based accounts for Lightning Network connections, providing a new, open, and secure way to connect to the Lightning Network.
+Built with React, Ionic, Capacitor, and Vite from a single codebase for Web/PWA, Android, and iOS.
 
-Additionally, ShockWallet supports connecting to multiple-nodes simultaneously, and is leading the way in automation by allowing you setup recurring payments or pre-authorize external applications or services requesting a payment. 
+## Try It Now
 
-As a Nostr-native wallet, ShockWallet provides [multi-device sync abilities](https://x.com/shocknet_justin/status/1823111069486735530) via NIP78, enabling for example a shared wallet state between a Desktop and Phone. 
+**[Web Browser / PWA](https://my.shockwallet.app)** | **[Android APK](https://github.com/shocknet/wallet2/releases/latest)** | **[iOS TestFlight](https://testflight.apple.com/join/soZAKZWj)**
 
-We're also pushing the boundries of Nostr and Lightning integration with [CLINK](https://github.com/shocknet/CLINK) that create more secure app connections with better UX than is currently available.
+> [!WARNING]
+> ShockWallet is under active development. Please report bugs or UX issues on the [issue tracker](https://github.com/shocknet/wallet2/issues). For security vulnerabilities, see [SECURITY.md](SECURITY.md).
 
-- ShockWallet and Lightning.Pub make connecting to your node as easy as pasting an nprofile
-- You can even use a link to share your nprofile with friends and family
+## Features
 
-    <img src="https://cdn.shockwallet.app/add_src_sm.png" height="20%" alt="Connect Wallet"> <img src="https://cdn.shockwallet.app/src_invite_sm.png" height="20%" alt="Invite Guests">
+- **Multi-Node Connections** — Connect to multiple Lightning.Pub nodes at the same time. Paste or scan an `nprofile`, an invite code/link from a node operator, or an admin pairing string to get started.
+- **Multi-Account & Device Sync** — Switch between multiple profiles on one device. Sign in with email or bring your own Nostr keys (generated, imported, file backup, or NIP-07 browser extension), with encrypted multi-device state sync via NIP-78.
+- **CLINK Native** — Built on [CLINK](https://clinkme.dev) for static offers (`noffer`), automatic Lightning Address enrollment (`@shockwallet.app` or your own [Bridgelet](https://github.com/shocknet/bridgelet)), and pre-authorized Linked Apps (`ndebit`) with spending controls.
+- **Automation & Swaps** — Schedule recurring payments, manage external app payment authorizations, and run on-chain/Lightning swaps.
+- **Encrypted Push Notifications** — Receive payment and node alerts on Web, Android, and iOS.
+- **Built-in Node Operator Dashboard** — Pairing a Lightning.Pub admin connection string unlocks the full node dashboard right inside ShockWallet (hidden from guest users).
 
+### Connecting & Receiving
 
-- Built with React and Ionic, builds for [Web Browser](https://my.shockwallet.app), [Android APK](https://github.com/shocknet/wallet2/releases/latest), or [Apple iOS](https://testflight.apple.com/join/soZAKZWj) are available from a single code-base.
+Paste or scan a Lightning.Pub `nprofile`, invite link, or admin connection string from **Node Connections**, then receive via Lightning Address, CLINK Noffer, on-chain, or BOLT11 invoice:
 
-- This is a reference wallet client for [Lightning.Pub](https://github.com/shocknet/Lightning.Pub) and also contains the beginnings of a node management dashboard.
-    - This will be both hidden and secured from your guests, tap the logo 3 times in the wallet to preview it.
+<p>
+  <img src="readme/add-source.png" width="260" alt="ShockWallet Add Source screen">
+  &nbsp;&nbsp;
+  <img src="readme/receive.png" width="260" alt="ShockWallet Receive screen">
+</p>
 
-         <img src="https://shockwallet.b-cdn.net/pub_home_ss.png" alt="Pub Dashboard" width="240"></p>
+### Node Operator Dashboard
 
-# Try It Now
+Once paired as a Lightning.Pub administrator, the **Dashboard** appears in the menu with **Overview**, **Assets** (on-chain UTXO origins & liabilities), **Earnings**, **Backups**, **Channels**, **Peers**, **Routing**, **Users & Invite Links**, **Swaps**, and **Manage** settings.
 
-## [Web Browser/PWA](https://my.ShockWallet.app) | [Download Android APK](https://github.com/shocknet/wallet2/releases/latest) | [Apple Testflight](https://testflight.apple.com/join/soZAKZWj)
+<img src="readme/dashboard-overview.png" width="720" alt="ShockWallet node dashboard, Overview">
 
-> [!WARNING]  
-> There will be bugs and bad UX decisions, please report any that you may find. 
+<img src="readme/dashboard-channels.png" width="720" alt="ShockWallet node dashboard, Channels">
 
-> [!IMPORTANT]  
-> ShockWallet and Lightning.Pub are free software. If you would like to see continued development, please show your [**support**](https://github.com/sponsors/shocknet) 😊
->
-> <img src="https://www.gnu.org/graphics/agplv3-with-text-162x68.png" alt="License">
+## Build from Source
 
-
-#### Build from source
-Clone the repo and install
+Requires Node.js 24+.
 
 ```bash
 git clone https://github.com/shocknet/wallet2
-cd wallet2 && npm i
+cd wallet2
+npm ci
 npm install -g @ionic/cli native-run cordova-res
 cp env.production.example .env
 ```
-* `nano .env` to customize
 
-#### Self-Hosting the PWA
+Edit `.env` to configure relays, app URL, and bridge settings (or start from `env.development.example` for local development).
 
-Run dev server
+### Local Development & Tests
 
-- `npm run dev`
+```bash
+npm run dev        # start Vite dev server
+npm run test.unit  # run Vitest unit tests
+npm run lint       # run ESLint
+```
 
-or, build for production as static files
+### Self-Hosting the PWA
 
-- `npm run build:web`
+Build production static files into `dist/`:
 
-Example Caddy configuration for serving:
+```bash
+npm run build:web
+```
+
+Example Caddy configuration:
+
 ```caddy
 your-domain.com {
     encode zstd gzip
@@ -79,19 +93,34 @@ your-domain.com {
     }
 
     header {
-        # Prevent clickjacking
         X-Frame-Options "SAMEORIGIN"
         Content-Security-Policy "frame-ancestors 'self'"
     }
 }
 ```
 
-#### Build for Android
+### Android
 
-- `npm run build:android`
+```bash
+npm run build:android        # build web assets for Android
+npm run android:sync         # build and sync Capacitor Android project
+npm run android:release:apk  # build release APK via Gradle
+```
 
-#### iOS
+### iOS
 
-- `npm run build:ios`
+```bash
+npm run build:ios            # build web assets for iOS
+npx cap sync ios             # sync Capacitor iOS project (open in Xcode to archive/run)
+```
 
+## Documentation
 
+For guides, setup instructions, and FAQs, visit [docs.shock.network](https://docs.shock.network).
+
+## Support Development
+
+> [!IMPORTANT]
+> ShockWallet and Lightning.Pub are free software. If you would like to see continued development, please show your [**support**](https://github.com/sponsors/shocknet) 😊
+
+<img src="https://www.gnu.org/graphics/agplv3-with-text-162x68.png" alt="AGPL-3.0">
